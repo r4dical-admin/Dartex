@@ -1,15 +1,19 @@
 const scenarios = [
-  ['SELECT','Read access verified','The app uses report-reader on app-01. PostgreSQL confirms the role can read daily_totals on db-01.'],
-  ['Denied','Grant revoked','PostgreSQL no longer grants the read. Both proxies can reach the app, but the order report fails.'],
-  ['Unknown','Evidence needed','The app identified its role, but the database check failed. The last successful read is historical evidence.']
+  ['SELECT','Read access verified','The account can read daily_totals on db-01. Revoking that grant would stop the daily report.',
+   'Review database activity around the login to find out whether the account actually read the table.'],
+  ['Denied','Grant revoked','The account can no longer read daily_totals. Both web routes still reach the app, but the report fails.',
+   'Compare the time of the login with the grant change. Was the account still able to read orders at that point?'],
+  ['Unknown','Evidence needed','The app still uses report-reader. The last database check failed, so its current permissions are unknown.',
+   'Refresh the PostgreSQL check before ruling out access. The earlier grant is still visible in the wiki.']
 ]
 function select(index){
-  const [caption,finding,reason]=scenarios[index]
+  const [caption,finding,reason,next]=scenarios[index]
   for(const b of document.querySelectorAll('[data-index]'))b.setAttribute('aria-pressed',Number(b.dataset.index)===index)
   document.querySelector('#grant span').textContent=caption
   document.querySelector('#grant').classList.toggle('dashed',index!==0)
   document.querySelector('#finding').textContent=finding
   document.querySelector('#reason').textContent=reason
+  document.querySelector('#next').textContent=next
 }
 for(const b of document.querySelectorAll('[data-index]'))b.onclick=()=>select(Number(b.dataset.index))
 select(0)
@@ -35,7 +39,7 @@ function draw(){
   canvas.width=w*scale;canvas.height=h*scale
   ctx.scale(scale,scale)
   const mobile=w<=690
-  const x0=mobile?w*.57:w*.797, y0=mobile?h*.56:h*.55
+  const x0=mobile?w*.57:w*(w<=1040?.88:.817), y0=mobile?h*.56:h*.55
   const size=mobile?Math.min(w*.49,242):Math.min(w*.27,h*.51)
   const glow=ctx.createRadialGradient(x0,y0,0,x0,y0,size*1.32)
   glow.addColorStop(0,'#0a4640');glow.addColorStop(.65,'#0a312f');glow.addColorStop(1,'#07171900')
