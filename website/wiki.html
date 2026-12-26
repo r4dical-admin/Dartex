@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#071719">
+<title>Mitigations · Reporting lab wiki · Dartex</title>
+<meta name="description" content="Read the reporting lab’s mitigation options, services, identities, dependencies and supporting evidence.">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="wiki.css">
+<script defer src="wiki.js"></script>
+</head>
+<body class="wiki">
+<header><div class="wrap row">
+<a class="wordmark" href="index.html"><i></i>Dartex</a>
+<a class="return" href="index.html#response">Back to response planning</a>
+</div></header>
+<main class="wrap reader">
+<aside>
+<div class="eyebrow">Environment wiki</div>
+<h2>Reporting lab</h2>
+<nav aria-label="Wiki pages">
+<a href="#mitigations" aria-current="page">Mitigations</a>
+<a href="#environment">Environment</a>
+<a href="#hosts">Hosts</a>
+<a href="#services">Services</a>
+<a href="#identities">Identities</a>
+<a href="#dependencies">Dependencies</a>
+<a href="#evidence">Evidence</a>
+</nav>
+</aside>
+<div class="pages">
+<div class="meta"><span>Reporting lab <span aria-hidden="true">/</span> <strong id="page-name">Mitigations</strong></span><span>Read-only · Synthetic data</span></div>
+<article id="mitigations">
+<h1>Mitigations</h1>
+<p class="lead">An unusual login to <a href="#identities">report-reader</a> could put daily order totals at risk. The same account keeps the reporting app running. The right response depends on whether the concern is a new login, an active session or access to the data itself.</p>
+<h2>Before making a change</h2>
+<p>Confirm the role and database, look for an active session and check whether another app shares the role. The <a href="#evidence">last mapping run</a> verified read access. It did not establish that anyone used it during the alert.</p>
+<h2>Response options</h2>
+<dl>
+<dt>Prevent new logins</dt><dd>Suspending login for this role stops new direct connections across the database cluster. Existing sessions stay open. The reporting app will fail the next time it tries to connect.</dd>
+<dt>End a confirmed session</dt><dd>Ending one session interrupts its current work. The client can reconnect if the role still has permission. Verify the session identity again before approval.</dd>
+<dt>Withdraw the order totals grant</dt><dd>Removing the read grant prevents new reads of <code>daily_totals</code> by this role in the lab. The <a href="#dependencies">two routes to Reports</a> will both return HTTP 403. A previously saved report can remain on disk.</dd>
+</dl>
+<h2>Approval and recovery</h2>
+<p>Record the owner, exact scope, approval and recovery condition. After a change, check the affected access and both web routes independently. When access can safely resume, restore the approved settings and confirm that a new report replaces the old file.</p>
+<p class="note">The lab tested grant removal and restoration. Login suspension and session termination are documented alternatives that have yet to be tested here.</p>
+</article>
+<article id="environment">
+<h1>Environment</h1>
+<p class="lead">The reporting lab turns regional order counts into a daily report. Two web routes serve a single app backed by PostgreSQL.</p>
+<h2>What runs here</h2>
+<p>Four <a href="#hosts">hosts</a> support the request path. The application reads totals using a dedicated database role and saves a local copy of the result. The synthetic dataset contains 84 orders in the North and 42 in the South.</p>
+<h2>Collection scope</h2>
+<p>Eight plugin types cover nine instances. The two Linux checks use separate pinned host keys. The proxy and the application have independent evidence.</p>
+<h2>Storage boundary</h2>
+<p>Dartex keeps observations and settings in PocketBase and publishes Markdown revisions to a local Git repository. The reporting app stores its own file on a separate volume. AWS Emulator supplies read-only inventory.</p>
+<p class="note">This wiki is a curated snapshot of the synthetic reporting environment. See <a href="#evidence">Evidence</a> for the observation time and limitations.</p>
+</article>
+<article id="hosts">
+<h1>Hosts</h1>
+<p class="lead">The web routes, application and database run on four distinct hosts in the reporting environment.</p>
+<dl>
+<dt>edge-01</dt><dd>NGINX forwards requests to Reports. The Linux / SSH instance verifies the host identity separately from the NGINX route check.</dd>
+<dt>edge-02</dt><dd>Apache provides a second route to the same app. This route can remain available when NGINX is offline.</dd>
+<dt>app-01</dt><dd>Reports uses <a href="#identities">report-reader</a> to connect to the orders database. The application writes the daily report to local storage.</dd>
+<dt>db-01</dt><dd>The PostgreSQL service <code>orders-pg</code> holds the <code>orders</code> database and its grants. Both routes depend on the same read permission.</dd>
+</dl>
+<p class="note">Hostnames are scoped to the reporting lab. A host named edge-01 in another environment has a separate identity.</p>
+</article>
+<article id="services">
+<h1>Services</h1>
+<p class="lead">Reports reads order totals from PostgreSQL and serves the result over two independent HTTP routes.</p>
+<h2>Reports</h2>
+<p>The app on <code>app-01</code> reads <code>daily_totals</code> and sums the two regional counts. A successful report request replaces <code>/reports/daily.txt</code> on the local volume. The expected total is 126 orders.</p>
+<h2>NGINX and Apache</h2>
+<p>NGINX serves the first route on port 8741 and Apache serves the second on port 8742. The DNS fixture points <code>reports.example.test</code> to NGINX. The two routes share the same <a href="#dependencies">downstream dependencies</a>.</p>
+<h2>PostgreSQL</h2>
+<p>The <code>orders-pg</code> service on <code>db-01</code> controls access to the table. The <a href="#identities">reporting role</a> had read permission when the evidence was collected.</p>
+</article>
+<article id="identities">
+<h1>Identities</h1>
+<p class="lead">An application assignment and a database permission answer different questions. The lab records each against its own authority.</p>
+<dl>
+<dt>report-reader</dt><dd>Reports on <code>app-01</code> connects to the <code>orders</code> database as this PostgreSQL role. The catalog confirms permission to read <code>daily_totals</code>. Access to other tables remains unverified.</dd>
+<dt>report-auditor</dt><dd>This control role lacks the read grant on <code>daily_totals</code>. It provides a comparison for the PostgreSQL check.</dd>
+<dt>Alex</dt><dd>The Okta emulator places Alex in the Reporting group and assigns the Reports app directly. That assignment alone establishes neither a personal database grant nor an active session.</dd>
+<dt>reports</dt><dd>The Kubernetes Deployment declares a service account named <code>reports</code>. The lab has no scheduled workload that would confirm runtime use.</dd>
+</dl>
+<p>See <a href="#mitigations">Mitigations</a> for the effects of changing the database role.</p>
+</article>
+<article id="dependencies">
+<h1>Dependencies</h1>
+<p class="lead">Two working web proxies can still return a failed report. Both depend on the same application identity and database permission.</p>
+<h2>Request path</h2>
+<ol>
+<li>NGINX or Apache forwards a request to Reports on <code>app-01</code>.</li>
+<li>Reports connects to <code>orders-pg</code> on <code>db-01</code> as <a href="#identities">report-reader</a>.</li>
+<li>PostgreSQL checks the read grant on <code>daily_totals</code>. The app needs this read to refresh the report.</li>
+</ol>
+<h2>Failure impact</h2>
+<p>A single proxy failure leaves the other route available. Removing the grant affects both routes. Restoring the grant allows the next successful request to refresh the local report.</p>
+<h2>Outside the request path</h2>
+<p>The reporting app works with AWS Emulator offline. A missing AWS observation affects inventory coverage only. It does not prevent report generation.</p>
+<p>Review the <a href="#mitigations">response options</a> before interrupting a shared dependency.</p>
+</article>
+<article id="evidence">
+<h1>Evidence</h1>
+<p class="lead">Reporting lab · <time datetime="2026-12-26T18:00:24Z">26 December 2026, 18:00 UTC</time><br>Source wiki revision <code>d75f738</code></p>
+<h2>Observed during mapping</h2>
+<dl>
+<dt>Linux / SSH and PostgreSQL</dt><dd>The application identified its role as <code>report-reader</code>. A separate PostgreSQL catalog check confirmed the read grant. The proxy host’s SSH check confirmed <code>edge-01</code>.</dd>
+<dt>NGINX and Apache</dt><dd>Both proxy checks reached Reports and returned HTTP 200.</dd>
+<dt>Cloudflare and Okta</dt><dd>The local MCP fixture returned the reporting DNS record. The Okta emulator confirmed Alex’s group membership and application assignment.</dd>
+<dt>Kubernetes and AWS</dt><dd>The local Kubernetes API returned a Deployment and Service for Reports. The read-only AWS Emulator inventory returned zero buckets.</dd>
+</dl>
+<h2>Separate lab checks</h2>
+<p>The browser tests verified report generation with AWS offline, loss of read access after grant removal and recovery after restoration. They also checked an outage of one proxy.</p>
+<h2>Open questions</h2>
+<p>The snapshot cannot confirm active sessions, the identity behind an unusual login or whether the account read any rows during an incident. Refresh those facts before acting on <a href="#mitigations">a mitigation</a>.</p>
+</article>
+</div>
+</main>
+<footer><div class="wrap row"><span>Dartex · Reporting lab wiki</span><a href="index.html">Back to Dartex</a></div></footer>
+</body></html>

@@ -1,34 +1,6 @@
-const scenarios = [
-  ['SELECT','Read access verified','The account can read daily_totals on db-01. Revoking that grant would stop the daily report.',
-   'Review database activity around the login to find out whether the account actually read the table.'],
-  ['Denied','Grant revoked','The account can no longer read daily_totals. Both web routes still reach the app, but the report fails.',
-   'Compare the time of the login with the grant change. Was the account still able to read orders at that point?'],
-  ['Unknown','Evidence needed','The app still uses report-reader. The last database check failed, so its current permissions are unknown.',
-   'Refresh the PostgreSQL check before ruling out access. The earlier grant is still visible in the wiki.']
-]
-function select(index){
-  const [caption,finding,reason,next]=scenarios[index]
-  for(const b of document.querySelectorAll('[data-index]'))b.setAttribute('aria-pressed',Number(b.dataset.index)===index)
-  document.querySelector('#grant span').textContent=caption
-  document.querySelector('#grant').classList.toggle('dashed',index!==0)
-  document.querySelector('#finding').textContent=finding
-  document.querySelector('#reason').textContent=reason
-  document.querySelector('#next').textContent=next
-}
-for(const b of document.querySelectorAll('[data-index]'))b.onclick=()=>select(Number(b.dataset.index))
-select(0)
-document.querySelector('#copy').onclick=async function(){
-  const code=document.querySelector('#commands')
-  try{
-    await navigator.clipboard.writeText(code.textContent)
-    this.textContent='Copied'
-  }catch{
-    const selection=getSelection()
-    selection.selectAllChildren(code)
-    this.textContent='Commands selected'
-  }
-  setTimeout(()=>this.textContent='Copy commands',2200)
-}
+// Keep previously shared demo and setup bookmarks useful.
+if (location.hash === '#demo') location.replace('wiki.html#mitigations')
+if (location.hash === '#sources') location.replace('#modules')
 
 // Project an interwoven lattice of points onto the hero.
 const canvas=document.querySelector('#field')

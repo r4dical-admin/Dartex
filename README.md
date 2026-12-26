@@ -8,7 +8,7 @@ The beta runs a synthetic reporting environment on your machine, with an optiona
 
 ![Reporting environment with web routes, data flow, host assignments and connected services](docs/screenshots/environments.png)
 
-See the [environment list](docs/screenshots/environment-list.png), [impact map](docs/screenshots/console.png), [plugin controls](docs/screenshots/plugins.png), [locally saved report](docs/screenshots/report.png) and [website](docs/screenshots/website.png).
+See the [environment list](docs/screenshots/environment-list.png), [impact map](docs/screenshots/console.png), [plugin controls](docs/screenshots/plugins.png), [locally saved report](docs/screenshots/report.png), [website](docs/screenshots/website.png) and [Mitigations wiki page](docs/screenshots/website-wiki.png).
 
 ## Quickstart
 
@@ -81,12 +81,12 @@ node tests/e2e/lab.mjs
 node tests/e2e/environments.mjs
 ```
 
-Start with only the reporting environment for the environments suite. It restarts the proxy and console, adds and removes the preview, and verifies instance controls, host grouping, partial outages and wiki isolation. With all nine reporting instances healthy, `node tests/e2e/screenshots.mjs` refreshes the screenshots and checks all three website scenarios.
+Start with only the reporting environment for the environments suite. It restarts the proxy and console, adds and removes the preview, and verifies instance controls, host grouping, partial outages and wiki isolation. With all nine reporting instances healthy, `node tests/e2e/screenshots.mjs` refreshes the screenshots and checks the website. Run `node tests/e2e/screenshots.mjs --website-only` to check just the homepage and lab wiki without starting the containers.
 
 The suite changes the synthetic grant, restarts the console, temporarily removes the AWS emulator and records a sample incident. It checks dispatch counts, persistence, both report routes, local file output, wiki history, incident handling and mobile layout. A focused Go test checks the AWS request boundary with a fake transport. Run `go test ./...` with the toolchain in [go.mod](go.mod).
 
 ## Design and license
 
-The [design](docs/Dartex-Design.md), [impact model](docs/ATTACK-MAP.md), [threat model](docs/THREAT-MODEL.md), [lab options](docs/LOCAL-LAB.md) and [acceptance plan](docs/TESTING.md) describe the broader project. See the [roadmap](docs/ROADMAP.md) for work beyond this beta, including future risk hotspots. The standalone [project website](website/) uses static HTML, CSS and JavaScript. Its interactive example uses synthetic data and never connects to your console.
+The [design](docs/Dartex-Design.md), [impact model](docs/ATTACK-MAP.md), [threat model](docs/THREAT-MODEL.md), [lab options](docs/LOCAL-LAB.md) and [acceptance plan](docs/TESTING.md) describe the broader project. See the [roadmap](docs/ROADMAP.md) for work beyond this beta, including future risk hotspots. The standalone [project website](website/) uses static HTML, CSS and JavaScript. The [lab wiki](website/wiki.html) opens on Mitigations. Its seven pages combine a curated snapshot of synthetic lab evidence with response options from the design. The website never connects to your console.
 
 Dartex is source-available under the [PolyForm Internal Use License 1.0.0](LICENSE). The license restricts distribution. Review its terms before using or modifying the software.
