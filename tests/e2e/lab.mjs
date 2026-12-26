@@ -37,10 +37,12 @@ async function setSwitch(name,value){
 let revoked=false,awsDown=false
 try{
  await page.goto(base)
- await page.getByText('Environment map',{exact:true}).first().waitFor()
+ await nav('Impact map')
+ await page.getByRole('heading',{name:'Impact map'}).waitFor()
  const start=await run()
  assert.equal(start.Access,'Verified')
- assert.equal(Object.keys(start.Sources).length,8)
+ assert.equal(Object.keys(start.Plugins).length,8)
+ assert.equal(Object.values(start.Sources).filter(o=>o.Environment==='lab').length,9)
  for(const o of Object.values(start.Sources)){assert.ok(o.Observed && !o.Failure && o.Result.Proof,o.Name+' failed')}
  assert.match(start.Sources.aws.Result.Summary,/0 buckets/)
  await page.screenshot({path:'/tmp/dartex-console.png'})
@@ -59,15 +61,16 @@ try{
  await page.getByRole('dialog').getByText(/SELECT grant/).waitFor()
  await button('Close').click()
  await nav('Plugins')
- for(const o of Object.values(start.Sources)){
+ for(const pluginID of Object.keys(start.Plugins)){
+  const o=Object.values(start.Sources).find(source=>source.PluginID===pluginID)
   await setSwitch(o.Name,false)
   const before=await state()
   const after=await run()
   for(const other of Object.values(before.Sources)){
-   assert.equal(after.Sources[other.ID].Calls,other.Calls+Number(other.ID!==o.ID))
+   assert.equal(after.Sources[other.ID].Calls,other.Calls+Number(other.PluginID!==pluginID))
   }
   await setSwitch(o.Name,true)
-  if(['linux','postgresql'].includes(o.ID))assert.equal((await state()).Access,'Unknown')
+  if(['linux','postgresql'].includes(pluginID))assert.equal((await state()).Access,'Unknown')
  }
  await setSwitch('PostgreSQL',false)
  await setSwitch('All plugins',false)
@@ -77,6 +80,7 @@ try{
  await page.reload()
  await toggle('PostgreSQL').waitFor()
  assert.equal((await state()).Enabled,false)
+ assert.deepEqual((await state()).Plugins,snapshot.Plugins)
  assert.deepEqual((await state()).Sources,snapshot.Sources)
  await setSwitch('All plugins',true)
  assert.equal(await toggle('PostgreSQL').getAttribute('aria-checked'),'false')
@@ -87,7 +91,7 @@ try{
  assert.ok(await button('Run mapping').isDisabled())
  await button('Resume dispatch').click()
  await button('Emergency stop').waitFor()
- console.log('PASS: 8 collectors, individual and global pause, persistence and emergency stop')
+ console.log('PASS: 8 plugin types, type and global pause, persistence and emergency stop')
  lab('stop','aws');awsDown=true
  const runtime=process.env.DARTEX_RUNTIME||(spawnSync('podman',['--version']).status===0?'podman':'docker')
  const reportFile=(...cmd)=>execFileSync(runtime,['exec','dartex-sample',...cmd,'/reports/daily.txt'],{encoding:'utf8'})
@@ -103,7 +107,7 @@ try{
  assert.ok(offline.Sources.aws.Failure)
  assert.equal(offline.Access,'Verified')
  lab('start','aws');awsDown=false
- await nav('Environment map')
+ await nav('Impact map')
  lab('revoke');revoked=true
  assert.equal((await fetch('http://127.0.0.1:8741/')).status,403)
  const revokedState=await run()
@@ -130,7 +134,7 @@ try{
  await button('Reopen incident').waitFor()
  await nav('Activity')
  await page.locator('.event').filter({hasText:'Synthetic INC-82 · Resolved'}).first().waitFor()
- await nav('Environment map')
+ await nav('Impact map')
  await page.locator('.map').waitFor()
  await button('Potential impact').click()
  for(const width of [768,390,320]){

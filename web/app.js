@@ -1,6 +1,7 @@
 const $ = id => document.getElementById(id)
-const nav = {map:'Environment map',plugins:'Plugins',wiki:'Wiki',incident:'Incidents',activity:'Activity'}
+const nav = {environments:'Environments',map:'Impact map',plugins:'Plugins',wiki:'Wiki',incident:'Incidents',activity:'Activity'}
 const paths = {
+ environments:'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
  map:'M5 4h5v5H5z M15 15h5v5h-5z M5 15h5v5H5z M7.5 9v6 M10 6.5h7.5V15',
  plugins:'M8 4v5m8-5v5M5 9h14v2a7 7 0 0 1-14 0zM12 18v3',
  wiki:'M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14',
@@ -16,11 +17,15 @@ function icon(id){return '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'
 const esc = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const date = at => at ? new Date(at).toLocaleString('en-GB',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'UTC'})+' UTC' : 'Awaiting collection'
 let state, tab='impact', focusID='app', sequence=0, pending=false
-const current=()=>Object.hasOwn(nav,location.hash.slice(1))?location.hash.slice(1):'map'
-const live=o=>state.Enabled && !state.Stopped && o.Enabled && !o.Failure && !o.NeedsRefresh && o.Observed
+const route=()=>location.hash.slice(1).split('/')
+const current=()=>Object.hasOwn(nav,route()[0])?route()[0]:'environments'
+const enabled=o=>state.Enabled && !state.Stopped && state.Plugins[o.PluginID] && o.Enabled
+const live=o=>enabled(o) && !o.Failure && !o.NeedsRefresh && o.Observed
+const environment=id=>state.Environments.find(e=>e.ID===id)
+const instances=id=>Object.values(state.Sources).filter(o=>o.Environment===id)
 function badge(text,kind=''){return '<span class="badge '+kind+'">'+esc(text)+'</span>'}
 function status(o){
- if(state.Stopped || !state.Enabled || !o.Enabled)return badge('Paused')
+ if(!enabled(o))return badge('Paused')
  if(o.Failure)return badge('Check failed','warn')
  if(o.NeedsRefresh)return badge('Needs refresh')
  return o.Observed?badge('Collected','ok'):badge('Pending')
@@ -34,11 +39,12 @@ function show(html){$('detail').innerHTML=html;$('modal').showModal()}
 function sourceCard(o){
  return '<div class="source"><div><b>'+esc(o.Name)+'</b> '+status(o)+'</div><p>'+esc(o.Failure||o.Result.Summary||'Run mapping to collect evidence.')+'</p>'+
  (o.Failure && o.Observed?'<p>Earlier observation · '+esc(o.Result.Summary)+'</p>':'')+
- '<small>'+esc(o.Source)+'<br>'+date(o.Observed)+' · '+o.Calls+' checks</small></div>'
+ '<small>'+esc(environment(o.Environment).Name)+' / '+esc(o.Target)+'<br>'+esc(o.Source)+'<br>'+date(o.Observed)+' · '+o.Calls+' checks</small></div>'
 }
 function evidence(ids){
  const cards=ids.split(',').map(id=>sourceCard(state.Sources[id])).join('')
- show('<h2>Supporting evidence</h2>'+cards+'<a href="#wiki" data-close>Browse wiki history</a>')
+ const env=state.Sources[ids.split(',')[0]].Environment
+ show('<h2>Supporting evidence</h2>'+cards+'<a href="#wiki/'+env+'" data-close>Browse wiki history</a>')
 }
 function switcher(label,action,checked,id=''){
  return '<button role="switch" aria-label="'+esc(label)+'" aria-checked="'+checked+'" data-act="'+action+'" data-id="'+id+'"><span></span></button>'
@@ -127,22 +133,42 @@ function graph(){
  '<div class="map">'+view.cols.join('')+'</div><div class="explain"><div>'+badge(view.label,style)+' <b>'+view.heading+'</b></div><p>'+view.explanation+'</p><button class="text" data-evidence="'+view.ids+'">Inspect evidence</button></div></div>'
 }
 function overview(){
- const sources=Object.values(state.Sources)
+ const sources=instances('lab')
  const coverage=sources.filter(live).length
- return title('Environment map','Explore the reporting app and the services it relies on.','<a class="btn" target="_blank" href="http://127.0.0.1:8741/">Open sample app</a>')+
+ return title('Impact map','Reporting lab · Explore the reporting app and its dependencies.','<a class="btn" target="_blank" href="http://127.0.0.1:8741/">Open sample app</a>')+
  graph()+'<div class="heading minor"><h2>Collection coverage <span>'+coverage+' of '+sources.length+'</span></h2><a href="#plugins">Manage plugins</a></div>'+
- '<div class="coverage">'+sources.map(o=>'<button data-evidence="'+o.ID+'"><b>'+esc(o.Name)+'</b>'+status(o)+'</button>').join('')+'</div>'
+ '<div class="coverage">'+sources.map(o=>'<button data-evidence="'+o.ID+'"><b>'+esc(o.Name)+'<small>'+esc(o.Target)+'</small></b>'+status(o)+'</button>').join('')+'</div>'
 }
+const expanded=new Set()
 function plugins(){
- return title('Plugins','Selections persist when you pause all collection.')+
+ const sources=Object.values(state.Sources)
+ const groups=Object.keys(state.Plugins).map(id=>sources.filter(o=>o.PluginID===id)).filter(g=>g.length)
+ groups.sort((a,b)=>a[0].Name.localeCompare(b[0].Name))
+ return title('Plugins',groups.length+' plugins · '+sources.length+' instances across all environments. Expand a plugin to manage its targets.')+
  '<div class="panel"><div class="bar"><h2>All plugins</h2><div class="actions"><button class="btn" data-act="all" data-value="true">Select all</button>'+switcher('All plugins','global',state.Enabled)+'</div></div>'+
- Object.values(state.Sources).map(o=>'<div class="plugin"><button data-evidence="'+o.ID+'"><b>'+o.Name+'</b><small>'+o.Source+'</small></button>'+status(o)+'<small>'+o.Calls+' checks</small>'+switcher(o.Name,'plugin',o.Enabled,o.ID)+'</div>').join('')+'</div>'
+ groups.map(pluginGroup).join('')+'</div>'
+}
+function pluginGroup(group){
+ const {Name:name,PluginID:id}=group[0], open=expanded.has(id)
+ const count=group.length, healthy=group.filter(live).length
+ const selected=group.filter(enabled).length, failed=group.filter(o=>enabled(o)&&o.Failure).length
+ const summary=count===1?status(group[0]):!selected?badge('Paused'):
+  failed?badge(failed+' failed','warn'):healthy===count?badge('Collected','ok'):badge(healthy+' of '+count+' current')
+ const targets=count===1?group[0].Target+' · '+group[0].Source:count+' instances · '+group.map(o=>o.Target).join(', ')
+ const children=group.map(o=>{
+  const scope=environment(o.Environment).Name+' / '+o.Target
+  return '<div class="plugin instance" data-instance="'+o.ID+'"><button data-evidence="'+o.ID+'"><b>'+esc(scope)+'</b><small>'+esc(o.Source)+' · '+date(o.Observed)+'</small></button>'+
+   status(o)+'<small>'+o.Calls+' checks</small>'+switcher(name+' · '+scope,'instance',o.Enabled,o.ID)+'</div>'
+ }).join('')
+ return '<div class="plugin"><button class="expand" data-group="'+id+'" aria-expanded="'+open+'" aria-controls="instances-'+id+'"><b>'+esc(name)+'</b><small>'+esc(targets)+'</small></button>'+
+  summary+'<small>'+group.reduce((total,o)=>total+o.Calls,0)+' checks</small>'+switcher(name,'plugin',state.Plugins[id],id)+'</div>'+
+  '<div id="instances-'+id+'" '+(open?'':'hidden')+'>'+children+'</div>'
 }
 function incident(){
  const next={Ready:'Open',Open:'Investigating',Investigating:'Resolved',Resolved:'Open'}[state.Incident]
  const label={Ready:'Replay alert',Open:'Investigate',Investigating:'Resolve exercise',Resolved:'Reopen incident'}[state.Incident]
  const open=state.Incident!=='Ready'
- return title('Incidents','Practice triage with the fictional INC-82 alert.')+'<article class="panel padded">'+badge(state.Incident,'warn')+
+ return title('Incidents','Reporting lab · Practice triage with the fictional INC-82 alert.')+'<article class="panel padded">'+badge(state.Incident,'warn')+
  '<h2>Unusual reporting login</h2><p>INC-82 · 09:03 UTC · Synthetic exercise</p>'+(open?'<p>The scenario reports a successful login to orders-pg from an unusual client. Data access and compromise are unconfirmed.</p><h3>Current lab evidence</h3>'+
  '<p>Read access · '+access()+' at the last check. The synthetic event and current permissions describe different times.</p>'+
  '<button class="text" data-evidence="linux,postgresql">Review account evidence</button><h3>Response checklist</h3><ol><li>Confirm the identity and observation time with the reporting owner.</li><li>Review data access and active sessions. This lab has no historical session evidence.</li><li>Consider the impact of suspending the job on report delivery. Production changes require separate approval.</li></ol>':'')+
@@ -158,13 +184,17 @@ async function request(url,args){
  return res
 }
 async function wiki(seq){
- const entries=(await (await request('/api/history')).text()).split('\n')
+ const id=route()[1]||'lab',env=environment(id)
+ if(!env)throw Error('Environment unavailable.')
+ const picker=state.Environments.length>1?'<select id="wiki-env" aria-label="Wiki environment">'+state.Environments.map(e=>'<option value="'+e.ID+'" '+(e.ID===id?'selected':'')+'>'+esc(e.Name)+'</option>').join('')+'</select>':''
+ $('content').innerHTML=title('Wiki',esc(env.Name)+' · Git revisions capture changes in collected evidence.',picker)+'<div id="history"></div>'
+ if(!state.Revisions[id]){ $('history').textContent='Run mapping to publish the first wiki.';return }
+ const entries=(await (await request('/api/history?environment='+id)).text()).split('\n')
  if(seq!==sequence)return
- $('content').innerHTML=title('Wiki','Git revisions capture changes to the reporting environment.')+
- '<div class="panel"><div class="bar"><select id="versions" aria-label="Wiki revision">'+entries.map(row=>'<option value="'+esc(row.split(' ')[0])+'">'+esc(row.slice(0,8))+' · '+date(row.split(' ').at(-1))+'</option>').join('')+'</select><a id="raw" target="_blank">Raw Markdown</a></div><pre id="source"></pre></div>'
+ $('history').innerHTML='<div class="panel"><div class="bar"><select id="versions" aria-label="Wiki revision">'+entries.map(row=>'<option value="'+esc(row.split(' ')[0])+'">'+esc(row.slice(0,8))+' · '+date(row.split(' ').at(-1))+'</option>').join('')+'</select><a id="raw" target="_blank">Raw Markdown</a></div><pre id="source"></pre></div>'
  const versions=$('versions')
  async function read(){
-  const rev=versions.value, url='/api/wiki?rev='+rev
+  const rev=versions.value, url='/api/wiki?environment='+id+'&rev='+rev
   $('raw').href=url
   const md=await (await request(url)).text()
   if(seq===sequence&&versions.value===rev)$('source').textContent=md
@@ -174,17 +204,20 @@ async function wiki(seq){
 }
 function render(){
  const seq=++sequence, name=current()
- $('nav').innerHTML=Object.entries(nav).map(([k,label])=>'<a href="#'+k+'" class="'+(name===k?'selected':'')+'">'+icon(k)+label+'</a>').join('')
+ $('scope').textContent=state.Environments.length===1?state.Environments[0].Name:state.Environments.length+' environments'
+ $('nav').innerHTML=Object.entries(nav).map(([k,label])=>'<a href="#'+k+(k==='wiki'&&name==='environments'&&environment(route()[1])?'/'+route()[1]:'')+'" class="'+(name===k?'selected':'')+'">'+icon(k)+label+'</a>').join('')
  $('crumb').textContent='Workspace  /  '+nav[name]
+ document.title='Dartex · '+nav[name]
  $('when').textContent=state.Running?'Collecting evidence…':date(state.LastRun)
- $('map').disabled=state.Running||state.Stopped||!state.Enabled||!Object.values(state.Sources).some(o=>o.Enabled)
+ $('map').disabled=state.Running||!Object.values(state.Sources).some(enabled)
+ $('map').title='Check all enabled instances across the workspace'
  $('map').innerHTML=icon('refresh')+(state.Running?'Mapping…':'Run mapping')
  $('stop').textContent=state.Stopped?'Resume dispatch':'Emergency stop'
  notice(state.Stopped?'Emergency stop active. Stored evidence is available.':!state.Enabled?'Collection paused. Showing earlier observations.':'')
  if(name==='wiki'){
   $('content').innerHTML='<p>Reading revision…</p>'
   wiki(seq).catch(e=>{if(seq===sequence)$('content').textContent=e.message})
- }else $('content').innerHTML=({map:overview,plugins,incident,activity})[name]()
+ }else $('content').innerHTML=({environments, map:overview,plugins,incident,activity})[name]()
 }
 let poll
 async function sync(action, id='',value=false){
@@ -206,11 +239,18 @@ document.addEventListener('click',e=>{
  const d=b.dataset
  if(d.evidence)evidence(d.evidence)
  if(d.tab){tab=d.tab;render()}
+ if(d.group){
+  if(expanded.has(d.group))expanded.delete(d.group)
+  else expanded.add(d.group)
+  render()
+  document.querySelector('[data-group="'+d.group+'"]').focus({preventScroll:true})
+ }
  if(d.act)sync(d.act,d.id||'',d.value==='true'||b.getAttribute('aria-checked')==='false')
  if(d.close!==undefined)$('modal').close()
 })
 window.addEventListener('hashchange',()=>{if(state)render()})
 document.addEventListener('change',e=>{
  if(e.target.id==='subject'){focusID=e.target.value;render();$('subject').focus()}
+ if(e.target.id==='wiki-env')location.hash='wiki/'+e.target.value
 })
-sync()
+window.addEventListener('DOMContentLoaded',()=>sync())

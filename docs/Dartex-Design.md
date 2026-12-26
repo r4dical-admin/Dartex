@@ -3,7 +3,7 @@
 
 Design proposal 0.5 · Production and development
 
-The [running beta](../README.md) covers a single local, synthetic reporting environment. This specification also defines planned capabilities. The storage boundary applies to both. Keep application state in PocketBase and durable files on local container volumes. Treat AWS and its emulator as read-only inventory sources. No application data, exports or backups go to AWS.
+The [running beta](../README.md) covers the local reporting lab and an optional website preview. This specification also defines planned capabilities. The storage boundary applies to both. Keep application state in PocketBase and durable files on local container volumes. Treat AWS and its emulator as read-only inventory sources. No application data, exports or backups go to AWS.
 
 This revision supersedes [proposal 0.4](Dartex-Design-0.4.md). The [Map attack specification](ATTACK-MAP.md), [Dartex threat model](THREAT-MODEL.md) and [end-to-end testing strategy](TESTING.md) define the detailed requirements and acceptance scenarios. The [roadmap](ROADMAP.md) tracks delivery.
 
@@ -63,6 +63,8 @@ Return Markdown plus revision and evidence metadata for the UI, or text/markdown
 #### Web interface
 
 Use a shared environment selector and stable links across all views. Preserve the current incident and resource when switching views.
+
+**Environments** is the workspace landing page. List configured environments, host counts, current collection coverage and last check time. If there is exactly one environment, open its overview directly. Show the environment’s overall data flow, host inventory and scoped service connections. Keep the detailed access and dependency analysis in **Impact map**. Distinguish a declared route from a successful request or a verified grant. Reused hostnames across environments must not join records.
 
 | View | First release |
 |---|---|
@@ -259,6 +261,10 @@ A task carries a run ID, environment, stable target ID, plugin digest, question,
 See the [local lab matrix](LOCAL-LAB.md#initial-plugin-coverage) for the fixture and acceptance signal for each plugin.
 
 #### Plugin controls
+
+A plugin type can have multiple instances. Each instance has a stable ID, environment, plugin type, target and collection scope. Many instances can share a host. Store checks, failures, collection times, evidence and switches per instance. Identify a host by its environment and stable target ID. Cloud and directory scopes do not count as hosts. In the beta these assignments are defined in the trusted lab registry.
+
+Keep the existing plugin list grouped by type. Expand a row to inspect and toggle individual instances, including the environment and target for each. Apply the installation, type and instance switches together. A parent pause preserves the child switches. Resume requires a fresh observation before an affected result is current. Never let a sibling’s successful check replace missing evidence for a different target.
 
 In Mapping, provide an installation-wide **All plugins** switch and an individual switch for each plugin. Show each plugin's saved setting and effective status, including why it is unavailable. The global switch pauses all plugin operations while preserving individual selections. Turning it back on restores the selected subset. Provide a bulk selection action for operators who want to enable every plugin together. A single plugin can be switched off while the others continue. Save settings atomically, keep them across restarts and audit the actor and time. Treat a plugin added after setup as a separate selection. Demo setup can preselect all eight fixture plugins explicitly.
 

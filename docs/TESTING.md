@@ -1,8 +1,16 @@
 # Testing strategy
 
-This is the acceptance plan for [Dartex 0.5](Dartex-Design.md). The [browser suite](../tests/e2e/lab.mjs) exercises the current beta. Follow the [test instructions](../README.md#tests) to run it locally. The remaining scenarios below define release acceptance criteria.
+This is the acceptance plan for [Dartex 0.5](Dartex-Design.md). Follow the [test instructions](../README.md#tests) to run the current suites in order. Start with the reporting environment only and all instances selected.
 
-The beta tests recreate the console with its PocketBase volume attached, compare all eight plugins’ dispatch counts, pause and resume collection, remove AWS Emulator, request the report through both proxies, and check its file inside the app container. They then restore AWS, verify the empty inventory, change the PostgreSQL grant and compare Git revisions. A [single transport test](../internal/lab/cloud_test.go) covers rejected writes, non-local endpoints and redirects without sending a network request.
+## Executable coverage
+
+| Suite | Verified behavior |
+| --- | --- |
+| [Reporting lab](../tests/e2e/lab.mjs) | All eight plugin types, nine reporting instances, eight impact starting points, reverse grant evidence, type and global dispatch counts, saved settings after a console restart, emergency stop, both proxy routes writing local files with AWS offline, empty emulator inventory, grant revocation and restoration, stable and historical wiki revisions, incident resolution and activity, mobile layout. |
+| [Environments and instances](../tests/e2e/environments.mjs) | Single-environment data flow, two plugins on one host, a plugin on two hosts, nested switches and persistence, rejection of unknown instances, proxy failure and recovery, two environments sharing a hostname, NGINX type controls across both environments, independent evidence and wiki revision lookup, mobile layouts. |
+| [Screenshot and website checks](../tests/e2e/screenshots.mjs) | Render the live overview, impact map, expanded Linux / SSH row, sample report and static site. Check the granted, revoked and missing-evidence demo states. Screenshots are for review. There is no automated pixel comparison. |
+
+A [single transport test](../internal/lab/cloud_test.go) covers rejected writes, non-local endpoints and redirects without sending a network request. The remaining sections are release acceptance criteria. Real provider compatibility, multi-user authorization, background scheduling, in-flight cancellation under load and response execution remain outside the current E2E suite.
 
 ## End-to-end first
 

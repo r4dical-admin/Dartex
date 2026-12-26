@@ -23,26 +23,20 @@ type Result struct {
 	// Proof is a normalized observation for the named synthetic resource.
 	Proof bool
 }
-type Plugin struct {
-	ID, Name, Source string
-	Read             func(context.Context) (Result, error)
-}
 
-var Plugins = []Plugin{
-	{"linux", "Linux / SSH", "app-01 · pinned SSH host key", host},
-	{"postgresql", "PostgreSQL", "db-01 · PostgreSQL catalog", postgres},
-	{"nginx", "NGINX", "HTTP · NGINX proxy", proxy("nginx", "NGINX")},
-	{"apache", "Apache", "HTTP · Apache proxy", proxy("apache", "Apache")},
-	{"aws", "AWS", "AWS Emulator · S3 inventory", inventory},
-	{"kubernetes", "Kubernetes", "Kubernetes API · default namespace", kube},
-	{"cloudflare", "Cloudflare", "MCP · local fixture", cloudflare},
-	{"okta", "Okta", "Okta emulator · app assignments", okta},
-}
 var unexpected = errors.New("unexpected lab response")
 var httpClient = &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func host(ctx context.Context) (Result, error) {
-	pem, err := os.ReadFile("/ssh/id")
+	return readHost(ctx, "/ssh", "sample:22", "app-01")
+}
+
+func edge(ctx context.Context) (Result, error) {
+	return readHost(ctx, "/edge-ssh", "nginx:22", "edge-01")
+}
+
+func readHost(ctx context.Context, keyDir, endpoint, target string) (Result, error) {
+	pem, err := os.ReadFile(keyDir + "/id")
 	if err != nil {
 		return Result{}, err
 	}
@@ -50,7 +44,7 @@ func host(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	buf, err := os.ReadFile("/ssh/host.pub")
+	buf, err := os.ReadFile(keyDir + "/host.pub")
 	if err != nil {
 		return Result{}, err
 	}
@@ -58,7 +52,7 @@ func host(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	conn, err := new(net.Dialer).DialContext(ctx, "tcp", "sample:22")
+	conn, err := new(net.Dialer).DialContext(ctx, "tcp", endpoint)
 	if err != nil {
 		return Result{}, err
 	}
@@ -67,7 +61,7 @@ func host(ctx context.Context) (Result, error) {
 	conn.SetDeadline(deadline)
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
-	c, ch, req, err := ssh.NewClientConn(conn, "sample:22", &ssh.ClientConfig{User: "inventory", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)}, HostKeyCallback: ssh.FixedHostKey(pub)})
+	c, ch, req, err := ssh.NewClientConn(conn, endpoint, &ssh.ClientConfig{User: "inventory", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)}, HostKeyCallback: ssh.FixedHostKey(pub)})
 	if err != nil {
 		return Result{}, err
 	}
@@ -78,6 +72,14 @@ func host(ctx context.Context) (Result, error) {
 		return Result{}, err
 	}
 	defer session.Close()
+	if target == "edge-01" {
+		var output bytes.Buffer
+		session.Stdout = &output
+		if err := session.Run("hostname"); err != nil || strings.TrimSpace(output.String()) != target {
+			return Result{}, unexpected
+		}
+		return Result{"The pinned SSH endpoint confirmed the Linux host edge-01.", true}, nil
+	}
 	stdout, err := session.StdoutPipe()
 	if err != nil {
 		return Result{}, err
@@ -130,6 +132,12 @@ func proxy(host, name string) func(context.Context) (Result, error) {
 			return Result{}, err
 		}
 		defer res.Body.Close()
+		if host == "preview" {
+			if res.StatusCode != http.StatusOK || res.Header.Get("X-Dartex-Site") != "preview" {
+				return Result{}, unexpected
+			}
+			return Result{"NGINX on edge-01 served the static Dartex website with HTTP 200.", true}, nil
+		}
 		if res.Header.Get("X-Lab-Proxy") != name || (res.StatusCode != 200 && res.StatusCode != 403) {
 			return Result{}, unexpected
 		}

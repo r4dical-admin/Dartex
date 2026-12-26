@@ -1,6 +1,6 @@
 # Map attack
 
-The [local beta](../README.md#quickstart) includes a scoped version in **Environment map**. The **Start from** selector covers the synthetic app, hosts, user, service account, database and proxies. It distinguishes direct evidence from second-step effects and keeps a user’s app assignment separate from the app’s database privilege. Access review and dependency impact center on the reporting database. The rest of this document describes the broader [Dartex specification](Dartex-Design.md) for V1 and a V1.1 mitigation preview.
+The [local beta](../README.md#quickstart) includes a scoped version in **Impact map**. The **Start from** selector covers the synthetic app, hosts, user, service account, database and proxies. It distinguishes direct evidence from second-step effects and keeps a user’s app assignment separate from the app’s database privilege. Access review and dependency impact center on the reporting database. The rest of this document describes the broader [Dartex specification](Dartex-Design.md) for V1 and a V1.1 mitigation preview.
 
 ## Responder workflow
 

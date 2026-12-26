@@ -2,6 +2,10 @@
 
 The [quickstart](../README.md#quickstart) launches the current lab with an original Go reporting app, PostgreSQL, SSH, two web proxies and a Dartex console. It uses AWS Emulator, a Kubernetes API server with etcd, a local Cloudflare MCP fixture and the Okta emulator. The app runs as a standalone container. Kubernetes holds declarations only.
 
+The [instance registry](../internal/lab/instances.go) defines nine checks in the reporting lab. Both `app-01` and `edge-01` have a Linux / SSH instance with an independent pinned key and a restricted command. The proxy host also has an NGINX instance. Only the application’s binding and the database privilege establish the reporting grant.
+
+Run `./scripts/lab start preview` to add a second local environment. Refresh the console and run mapping. The separate website container also uses the hostname `edge-01`. Its NGINX check, controls and wiki have a distinct scope. The local fixtures share a container network, so this exercises logical separation within a trusted lab. Run `./scripts/lab stop preview` to remove the extra container and return to the single-environment view.
+
 Dartex keeps its PocketBase data and Git wiki on the local `dartex-data` volume. The reporting app saves output on `dartex-reports`. AWS Emulator receives only a read-only bucket listing and can be stopped without affecting report generation. No fixtures create buckets or store application data in AWS.
 
 The comparisons and expanded profiles below are the [test plan](TESTING.md) for future coverage.

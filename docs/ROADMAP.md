@@ -4,7 +4,7 @@ The [Dartex 0.5 specification](Dartex-Design.md) defines the release scope. Each
 
 ## Local beta
 
-The [runnable lab](../README.md#quickstart) covers parts of milestones 1–3. It includes eight lab collectors, global and individual controls, emergency stop, a verified reporting account link, three impact views of that link, local PocketBase state, Git wiki revisions and a synthetic incident exercise. A browser suite exercises these features. The generalized graph, production integrations, multi-user controls, notifications and execution workflow remain planned.
+The [runnable lab](../README.md#quickstart) covers parts of milestones 1–3. It includes an environment overview, eight plugin types with per-target instances, global and individual controls, emergency stop, a verified reporting account link, three impact views of that link, local PocketBase state, per-environment Git wiki revisions and a synthetic incident exercise. The browser suites exercise the reporting lab alone and with a second website fixture. The generalized graph, production integrations, multi-user controls, notifications and execution workflow remain planned.
 
 ## V1
 
