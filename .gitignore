@@ -1,0 +1,24 @@
+# Local credentials and configuration
+.env
+.env.*
+!.env.example
+
+# Runtime data
+/data/
+/pb_data/
+/pb_backups/
+
+# Build output and dependencies
+/bin/
+/dist/
+/web/dist/
+node_modules/
+coverage/
+*.test
+*.out
+
+# Local tooling and OS files
+.DS_Store
+*.log
+/site/
+/lab-state/

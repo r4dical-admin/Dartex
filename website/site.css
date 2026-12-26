@@ -1,0 +1,75 @@
+*{box-sizing:border-box}
+:root{--ink:#081718;--mint:#77f0c4;--white:#f6fffb;--line:#264041;--ash:#b2c8c8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:var(--white);background:var(--ink);font-size:16px;scroll-behavior:smooth}
+body,h1,h2,p{margin:0}
+a,button,summary{font:inherit;color:inherit;text-decoration:none;cursor:pointer}
+button{padding:0;background:none;border:0}
+a:hover,button:hover{color:var(--mint)}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #0db784;outline-offset:4px}
+.wrap{width:86%;max-width:1260px;margin:auto}
+.row,nav,.wordmark,.github,.buttons,.button,.tools,.tabs,.network,.result{display:flex;align-items:center}
+.row,.tools{justify-content:space-between}
+header{position:absolute;left:0;right:0;top:0;z-index:1}
+header .wrap{height:92px;border-bottom:1px solid #d9fffc24}
+.wordmark{font-size:1.68rem;font-weight:700;gap:12px;letter-spacing:-.05em}
+.wordmark i{width:27px;height:28px;border:6px solid var(--mint);border-left-width:9px;border-radius:2px 18px 18px 2px;transform:skew(-10deg)}
+nav{gap:38px;color:#d0e0e1}
+nav,.github,.button{font-size:.96rem;font-weight:550}
+.github{gap:10px}
+.github svg{width:21px;height:21px}
+.hero{position:relative;overflow:hidden;background:#071719}
+.hero .wrap{position:relative;padding:clamp(170px,14vw,230px) 0 clamp(100px,9vw,155px)}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+.copy{max-width:660px}
+.eyebrow{font:500 .82rem/1.5 ui-monospace,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--mint)}
+.eyebrow span{color:#708f88;margin:0 9px}
+h1{font-size:clamp(4.5rem,7.8vw,7.8rem);line-height:.98;letter-spacing:-.073em;font-weight:550;margin:26px 0}
+h1 em{color:var(--mint);font-style:normal}
+.copy p,.sub{font-size:clamp(1.12rem,1.4vw,1.32rem);line-height:1.55;max-width:490px;letter-spacing:-.015em;color:var(--ash)}
+.buttons{gap:14px;margin-top:36px}
+.button{justify-content:center;padding:16px 24px;background:var(--mint);color:#052521;border-radius:7px;font-weight:600}
+.button:hover{background:#a6ffdf;color:#082721}
+.outline{background:#071719aa;color:white;border:1px solid #5f7778}
+.outline:hover{background:#173a38;color:var(--mint)}
+.light{background:#f5f8f8;color:#0f2425}
+.light .eyebrow{color:#00735b}
+.light .sub{color:#4d6261;max-width:690px}
+section:not(.hero){padding:clamp(64px,7.5vw,120px) 0}
+h2{font-size:clamp(2.5rem,4.4vw,4.6rem);font-weight:550;line-height:1.08;letter-spacing:-.055em;margin:22px 0}
+#demo h2{max-width:850px}
+.example{margin-top:48px;background:white;border-radius:16px;overflow:hidden;border:1px solid #d2deda;box-shadow:0 18px 47px #1238300b}
+.tools,.result{padding:22px 3.5%;gap:20px;flex-wrap:wrap}
+.tabs{gap:3px;padding:4px;border-radius:8px;background:#eef3f1}
+.tabs button{font-size:.9rem;padding:9px 14px;border-radius:6px;color:#45605a}
+.tabs button[aria-pressed=true]{background:#103a32;color:white}
+.network{border-block:1px solid #dce8e4;padding:68px 7%;background:radial-gradient(#cedbd6 1px,transparent 1px) 0 0/18px 18px,#f9fbfa}
+.node{display:flex;flex-direction:column;align-items:center;gap:6px;width:24%;padding:24px 10px;border-radius:12px;background:white;border:1px solid #c8d9d5;box-shadow:0 3px 10px #0b42300a}
+.node svg{width:32px;height:32px;fill:none;stroke:#00745b;stroke-width:1.5;margin-bottom:6px}
+.node strong{font-size:1.12rem;letter-spacing:-.02em}
+.node span,.line,.help,footer p{font-size:.94rem}
+.node span,.result span{color:#496460}
+.line{flex:1;border-bottom:2px solid #219074;position:relative;text-align:center;color:#00745b}
+.line span{position:absolute;top:-29px;left:50%;transform:translateX(-50%);white-space:nowrap;font:500 .85rem/1.5 ui-monospace,monospace;background:#f9fbfa}
+.line.dashed{border-bottom-style:dashed;border-color:#b06c2f;color:#9c4f0c}
+.result{line-height:1.5;align-items:start}
+.result strong{flex-basis:19%}
+.result span{flex:1}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:8%}
+.list{border-top:1px solid var(--line)}
+details{border-bottom:1px solid var(--line)}
+summary{list-style:none;display:flex;align-items:center;justify-content:space-between;font-size:1.24rem;font-weight:520;letter-spacing:-.02em;padding:24px 0}
+summary::-webkit-details-marker{display:none}
+summary:after{content:'+';font-weight:400;color:var(--mint);font-size:1.6rem}
+details[open] summary:after{content:'−'}
+details p{color:var(--ash);line-height:1.65;margin-bottom:28px;max-width:470px}
+#start{background:#0d2223}
+.terminal{border:1px solid #2e4a46;background:#071617;overflow:hidden;border-radius:12px}
+.terminal .tools{padding:15px 22px;font-size:.88rem;color:var(--ash);border-bottom:1px solid var(--line)}
+#copy,.help a{color:var(--mint)}
+pre{font-size:.88rem;line-height:2;color:#e0fff1;overflow:auto;padding:18px 23px;margin:0}
+.help,footer p{line-height:1.6;color:var(--ash);margin-top:16px}
+footer{padding:50px 0 65px}
+footer .row{margin-bottom:28px;gap:20px;flex-wrap:wrap}
+footer p{max-width:850px}
+@media(max-width:900px){.wrap{width:90%}nav{gap:18px}.copy p{max-width:400px}.split{grid-template-columns:100%;gap:36px}.network{padding:50px 4%}.node{width:27%}.node strong{font-size:1rem}.tabs button{padding:7px 10px}.line span{font-size:.76rem}}
+@media(max-width:690px){nav{display:none}header .wrap{height:74px}.hero .wrap{padding:126px 0 255px}.hero canvas{height:390px;inset:auto 0 -48px}h1{font-size:clamp(3.3rem,14vw,5.5rem);margin:20px 0}.buttons{gap:8px;flex-wrap:wrap;margin-top:25px}.button{padding:14px;font-size:.89rem}.copy p,.sub{font-size:1.07rem}.tools{padding:17px 5%;gap:13px}.tabs{flex-wrap:wrap}.network{flex-direction:column;padding:28px 7%}.node{width:100%;display:grid;grid-template-columns:40px 1fr;gap:2px 10px;text-align:left;padding:15px}.node svg{grid-row:1/3;margin:0}.line,.line.dashed{min-height:52px;flex:auto;border-left:2px solid;border-bottom:0}.line.dashed{border-left-style:dashed}.line span{left:12px;top:16px;transform:none}.result{display:grid;gap:8px;padding:20px}footer a{font-size:.88rem}}
+@media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto}}

@@ -1,0 +1,216 @@
+const $ = id => document.getElementById(id)
+const nav = {map:'Environment map',plugins:'Plugins',wiki:'Wiki',incident:'Incidents',activity:'Activity'}
+const paths = {
+ map:'M5 4h5v5H5z M15 15h5v5h-5z M5 15h5v5H5z M7.5 9v6 M10 6.5h7.5V15',
+ plugins:'M8 4v5m8-5v5M5 9h14v2a7 7 0 0 1-14 0zM12 18v3',
+ wiki:'M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14',
+ incident:'M12 3 2 20h20L12 3zm0 6v5m0 2v1',
+ activity:'M2 12h5l3-8 4 16 3-8h5',
+ db:'M4 6c0-5 16-5 16 0s-16 5-16 0v12c0 5 16 5 16 0V6M4 12c0 5 16 5 16 0',
+ user:'M8 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0M4 21v-2c0-7 16-7 16 0v2',
+ app:'M3 4h18v16H3zM3 9h18M7 6.5h1m2 0h1',
+ route:'M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M2 12h20M12 2c6 5 6 15 0 20-6-5-6-15 0-20',
+ refresh:'M20 8a9 9 0 1 0 0 9m0-14v6h-6',
+}
+function icon(id){return '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[id]+'"/></svg>'}
+const esc = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const date = at => at ? new Date(at).toLocaleString('en-GB',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'UTC'})+' UTC' : 'Awaiting collection'
+let state, tab='impact', focusID='app', sequence=0, pending=false
+const current=()=>Object.hasOwn(nav,location.hash.slice(1))?location.hash.slice(1):'map'
+const live=o=>state.Enabled && !state.Stopped && o.Enabled && !o.Failure && !o.NeedsRefresh && o.Observed
+function badge(text,kind=''){return '<span class="badge '+kind+'">'+esc(text)+'</span>'}
+function status(o){
+ if(state.Stopped || !state.Enabled || !o.Enabled)return badge('Paused')
+ if(o.Failure)return badge('Check failed','warn')
+ if(o.NeedsRefresh)return badge('Needs refresh')
+ return o.Observed?badge('Collected','ok'):badge('Pending')
+}
+function access(){
+ if(!live(state.Sources.linux)||!live(state.Sources.postgresql))return 'Unknown'
+ return state.Access
+}
+function notice(message){$('notice').textContent=message}
+function show(html){$('detail').innerHTML=html;$('modal').showModal()}
+function sourceCard(o){
+ return '<div class="source"><div><b>'+esc(o.Name)+'</b> '+status(o)+'</div><p>'+esc(o.Failure||o.Result.Summary||'Run mapping to collect evidence.')+'</p>'+
+ (o.Failure && o.Observed?'<p>Earlier observation · '+esc(o.Result.Summary)+'</p>':'')+
+ '<small>'+esc(o.Source)+'<br>'+date(o.Observed)+' · '+o.Calls+' checks</small></div>'
+}
+function evidence(ids){
+ const cards=ids.split(',').map(id=>sourceCard(state.Sources[id])).join('')
+ show('<h2>Supporting evidence</h2>'+cards+'<a href="#wiki" data-close>Browse wiki history</a>')
+}
+function switcher(label,action,checked,id=''){
+ return '<button role="switch" aria-label="'+esc(label)+'" aria-checked="'+checked+'" data-act="'+action+'" data-id="'+id+'"><span></span></button>'
+}
+function title(name,subtitle,button=''){
+ return '<section class="heading"><div><h1>'+name+'</h1><p>'+subtitle+'</p></div>'+button+'</section>'
+}
+function node(name,meta,type,ids){
+ return '<button class="node" data-evidence="'+ids+'"><span class="symbol">'+icon(type)+'</span><b>'+name+'</b><small>'+meta+'</small></button>'
+}
+function link(label,kind=''){return '<div class="link '+kind+'"><small>'+label+'</small></div>'}
+const subjects={
+ app:'Reports · Application',user:'Alex · Okta user',account:'report-reader · Account',
+ linux:'app-01 · Host',dbhost:'db-01 · Host',db:'orders-pg · Service',
+ nginx:'NGINX · Proxy',apache:'Apache · Proxy'
+}
+function subjectPicker(){
+ const options=Object.entries(subjects).map(([id,label])=>'<option value="'+id+'" '+(focusID===id?'selected':'')+'>'+label+'</option>')
+ return '<label class="subject">Start from <select id="subject">'+options.join('')+'</select></label>'
+}
+// These views describe the named lab fixtures. Grants never propagate through
+// group membership, service placement, a proxy route or an app assignment.
+function impact(app,account,db,grant){
+ const seen=id=>live(state.Sources[id]) && state.Sources[id].Result.Proof
+ const edge=(id,label)=>seen(id)?link(label,'ok'):link('Unknown')
+ const report=node('Daily report','Local file · app-01','app','nginx,apache')
+ const totals=node('daily_totals','Table · orders','db','postgresql')
+ const confirmed=access()==='Verified'
+ const read=confirmed?'The reporting role can read daily_totals on db-01.':access()==='Denied'?
+  'PostgreSQL denies this role a read of daily_totals.':'The role’s read access is unknown until both sources are refreshed.'
+ const binding=seen('linux')?'Reports connects to orders-pg as report-reader.':'The application’s database identity is unconfirmed.'
+ const view=(cols,direct,next,ids='linux,postgresql',label=access(),heading='Cross-host access')=>
+  ({cols,explanation:'<b>Direct</b> · '+esc(direct)+'<br><b>Second step</b> · '+esc(next),ids,label,heading})
+ switch(focusID){
+  case 'user':{
+   const assigned=seen('okta')
+   return view([node('Alex','Okta · Reporting','user','okta'),edge('okta','Assigned'),app,link('Unverified'),db],
+    assigned?'Okta assigns Alex to Reports. There is no session evidence.':'No current direct assignment is verified for Alex.',
+    'An app assignment gives no evidence of a personal database grant. The report uses a separate service identity.',
+    'okta,linux,postgresql',assigned?'Assigned':'Unknown','User access')
+  }
+  case 'linux':
+   return view([node('app-01','Linux host','app','linux'),edge('linux','Runs'),app,grant,db],
+    seen('linux')?'The Reports application runs on app-01.':'The application binding needs a fresh SSH check.',
+    read+' Other host accounts have no implied access.')
+  case 'account':
+   return view([account,grant,db,link('Contains','declared'),totals],read,
+    confirmed?'The report can use these totals. No evidence establishes write access or access to other tables.':'Report generation depends on this read. Earlier files can remain on disk.')
+  case 'dbhost':
+   return view([node('db-01','Database host','app','postgresql'),link('Hosts','declared'),db,link('Supports','declared'),app],
+    'The lab places orders-pg on db-01.','Loss of this host would interrupt new reports. The local volume can still hold a previous report.',
+    'postgresql,nginx,apache','Declared','Host dependency')
+  case 'db':
+   return view([db,link('Supports','declared'),app,link('Produces','declared'),report],
+    'Reports requires a read from daily_totals. '+read,'Both web routes rely on the same report. A past local copy does not confirm a successful refresh.',
+    'postgresql,linux,nginx,apache','Declared','Service dependency')
+  case 'nginx':case 'apache':{
+   const name=state.Sources[focusID].Name
+   return view([node(name,'Web proxy','route',focusID),edge(focusID,'Routes to'),app,grant,db],
+    seen(focusID)?state.Sources[focusID].Result.Summary:'The proxy route needs a fresh check.',
+    read+' The proxy itself has no verified database grant.',
+    focusID+',linux,postgresql',seen(focusID)?'Observed':'Unknown','Proxy dependency')
+  }
+  default:return view([app,edge('linux','Uses'),account,grant,db],binding,read+' Access to other tables remains unverified.')
+ }
+}
+function graph(){
+ const result=access(), ok=result==='Verified', denied=result==='Denied'
+ const mode=ok?'ok':denied?'warn':''
+ const application=node('Reports','App · app-01','app','linux,nginx,apache')
+ const account=node('report-reader','Account · app-01','user','linux')
+ const db=node('orders-pg','Database · db-01','db','postgresql')
+ const ability=ok?'SELECT':denied?'Denied':'Unknown'
+ const view=tab==='impact'?impact(application,account,db,link(ability,mode)):tab==='review'?{
+  cols:[db,link(ok?'Readable by':ability,mode),account,link(live(state.Sources.linux)?'Used by':'Unknown',live(state.Sources.linux)?'ok':''),application],
+  heading:'Cross-host access',ids:'linux,postgresql',label:result,
+  explanation:ok?'PostgreSQL grants report-reader SELECT on daily_totals. The sample app uses that role. The control role report-auditor has no SELECT grant.':
+   denied?'PostgreSQL denied the reporting role’s read access.':'A current conclusion needs the application identity binding and the PostgreSQL grant.'
+ }:{
+  cols:[db,link('Supports','declared'),application,link('Served by','declared'),node('Web routes','NGINX · Apache','route','nginx,apache')],
+  heading:'Report availability',ids:'nginx,apache,postgresql',label:'Declared',
+  explanation:'The daily report depends on orders-pg. Both web routes serve the same app, so either route can be affected by a database outage. These are declared lab dependencies.'
+ }
+ const style=view.label==='Denied'?'warn':['Verified','Observed','Assigned'].includes(view.label)?'ok':''
+ return '<div class="panel"><div class="bar tabs">'+[['impact','Potential impact'],['review','Access review'],['dependency','Dependency impact']].map(([key,label])=>'<button data-tab="'+key+'" class="'+(tab===key?'active':'')+'">'+label+'</button>').join('')+(tab==='impact'?subjectPicker():'')+'</div>'+
+ '<div class="map">'+view.cols.join('')+'</div><div class="explain"><div>'+badge(view.label,style)+' <b>'+view.heading+'</b></div><p>'+view.explanation+'</p><button class="text" data-evidence="'+view.ids+'">Inspect evidence</button></div></div>'
+}
+function overview(){
+ const sources=Object.values(state.Sources)
+ const coverage=sources.filter(live).length
+ return title('Environment map','Explore the reporting app and the services it relies on.','<a class="btn" target="_blank" href="http://127.0.0.1:8741/">Open sample app</a>')+
+ graph()+'<div class="heading minor"><h2>Collection coverage <span>'+coverage+' of '+sources.length+'</span></h2><a href="#plugins">Manage plugins</a></div>'+
+ '<div class="coverage">'+sources.map(o=>'<button data-evidence="'+o.ID+'"><b>'+esc(o.Name)+'</b>'+status(o)+'</button>').join('')+'</div>'
+}
+function plugins(){
+ return title('Plugins','Selections persist when you pause all collection.')+
+ '<div class="panel"><div class="bar"><h2>All plugins</h2><div class="actions"><button class="btn" data-act="all" data-value="true">Select all</button>'+switcher('All plugins','global',state.Enabled)+'</div></div>'+
+ Object.values(state.Sources).map(o=>'<div class="plugin"><button data-evidence="'+o.ID+'"><b>'+o.Name+'</b><small>'+o.Source+'</small></button>'+status(o)+'<small>'+o.Calls+' checks</small>'+switcher(o.Name,'plugin',o.Enabled,o.ID)+'</div>').join('')+'</div>'
+}
+function incident(){
+ const next={Ready:'Open',Open:'Investigating',Investigating:'Resolved',Resolved:'Open'}[state.Incident]
+ const label={Ready:'Replay alert',Open:'Investigate',Investigating:'Resolve exercise',Resolved:'Reopen incident'}[state.Incident]
+ const open=state.Incident!=='Ready'
+ return title('Incidents','Practice triage with the fictional INC-82 alert.')+'<article class="panel padded">'+badge(state.Incident,'warn')+
+ '<h2>Unusual reporting login</h2><p>INC-82 · 09:03 UTC · Synthetic exercise</p>'+(open?'<p>The scenario reports a successful login to orders-pg from an unusual client. Data access and compromise are unconfirmed.</p><h3>Current lab evidence</h3>'+
+ '<p>Read access · '+access()+' at the last check. The synthetic event and current permissions describe different times.</p>'+
+ '<button class="text" data-evidence="linux,postgresql">Review account evidence</button><h3>Response checklist</h3><ol><li>Confirm the identity and observation time with the reporting owner.</li><li>Review data access and active sessions. This lab has no historical session evidence.</li><li>Consider the impact of suspending the job on report delivery. Production changes require separate approval.</li></ol>':'')+
+ '<button class="primary" data-act="incident" data-id="'+next+'">'+label+'</button></article>'
+}
+function activity(){
+ return title('Activity','Recent mapping runs, access changes and operator decisions.')+
+ '<div class="panel">'+state.Events.map(e=>'<div class="event"><small>'+date(e.At)+'</small>'+esc(e.Detail)+'</div>').join('')+'</div>'
+}
+async function request(url,args){
+ const res=await fetch(url,args)
+ if(!res.ok)throw new Error(await res.text())
+ return res
+}
+async function wiki(seq){
+ const entries=(await (await request('/api/history')).text()).split('\n')
+ if(seq!==sequence)return
+ $('content').innerHTML=title('Wiki','Git revisions capture changes to the reporting environment.')+
+ '<div class="panel"><div class="bar"><select id="versions" aria-label="Wiki revision">'+entries.map(row=>'<option value="'+esc(row.split(' ')[0])+'">'+esc(row.slice(0,8))+' · '+date(row.split(' ').at(-1))+'</option>').join('')+'</select><a id="raw" target="_blank">Raw Markdown</a></div><pre id="source"></pre></div>'
+ const versions=$('versions')
+ async function read(){
+  const rev=versions.value, url='/api/wiki?rev='+rev
+  $('raw').href=url
+  const md=await (await request(url)).text()
+  if(seq===sequence&&versions.value===rev)$('source').textContent=md
+ }
+ versions.onchange=()=>read().catch(err=>notice(err.message))
+ await read()
+}
+function render(){
+ const seq=++sequence, name=current()
+ $('nav').innerHTML=Object.entries(nav).map(([k,label])=>'<a href="#'+k+'" class="'+(name===k?'selected':'')+'">'+icon(k)+label+'</a>').join('')
+ $('crumb').textContent='Workspace  /  '+nav[name]
+ $('when').textContent=state.Running?'Collecting evidence…':date(state.LastRun)
+ $('map').disabled=state.Running||state.Stopped||!state.Enabled||!Object.values(state.Sources).some(o=>o.Enabled)
+ $('map').innerHTML=icon('refresh')+(state.Running?'Mapping…':'Run mapping')
+ $('stop').textContent=state.Stopped?'Resume dispatch':'Emergency stop'
+ notice(state.Stopped?'Emergency stop active. Stored evidence is available.':!state.Enabled?'Collection paused. Showing earlier observations.':'')
+ if(name==='wiki'){
+  $('content').innerHTML='<p>Reading revision…</p>'
+  wiki(seq).catch(e=>{if(seq===sequence)$('content').textContent=e.message})
+ }else $('content').innerHTML=({map:overview,plugins,incident,activity})[name]()
+}
+let poll
+async function sync(action, id='',value=false){
+ if(pending)return
+ pending=true
+ clearTimeout(poll)
+ try{
+  const res=action?await request('/api/control',{method:'POST',headers:{'Content-Type':'application/json','X-Dartex':'lab'},body:JSON.stringify({action,id,value})}):await request('/api/state')
+  state=await res.json()
+  render()
+  if(state.Running)poll=setTimeout(()=>sync(),300)
+ }catch(e){notice(e.message);poll=setTimeout(()=>sync(),2400)}
+ finally{pending=false}
+}
+$('map').onclick=()=>sync('map')
+$('stop').onclick=()=>sync('stop','',!state.Stopped)
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button,a');if(!b)return
+ const d=b.dataset
+ if(d.evidence)evidence(d.evidence)
+ if(d.tab){tab=d.tab;render()}
+ if(d.act)sync(d.act,d.id||'',d.value==='true'||b.getAttribute('aria-checked')==='false')
+ if(d.close!==undefined)$('modal').close()
+})
+window.addEventListener('hashchange',()=>{if(state)render()})
+document.addEventListener('change',e=>{
+ if(e.target.id==='subject'){focusID=e.target.value;render();$('subject').focus()}
+})
+sync()

@@ -1,0 +1,414 @@
+// Dartex beta serves one disposable, loopback-only synthetic company.
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"dartex/internal/lab"
+	"dartex/web"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/core"
+	_ "github.com/pocketbase/pocketbase/migrations"
+)
+
+type Observation struct {
+	ID, Name, Source  string
+	Enabled           bool
+	NeedsRefresh      bool
+	Calls             int
+	Observed, Failure string
+	Result            lab.Result
+}
+type Event struct{ At, Detail string }
+type State struct {
+	Enabled, Stopped                    bool
+	Sources                             map[string]Observation
+	Revision, LastRun, Access, Incident string
+	Events                              []Event
+}
+type Server struct {
+	sync.Mutex
+	app        *core.BaseApp
+	state      State
+	running    bool
+	active     map[string]context.CancelFunc
+	generation map[string]int
+}
+
+func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+func (s *State) record(detail string) {
+	s.Events = append([]Event{{now(), detail}}, s.Events...)
+	if len(s.Events) > 200 {
+		s.Events = s.Events[:200]
+	}
+}
+
+func (s *Server) load() error {
+	if _, err := s.app.DB().NewQuery("CREATE TABLE IF NOT EXISTS dartex_state (id INTEGER PRIMARY KEY, body TEXT NOT NULL)").Execute(); err != nil {
+		return err
+	}
+	var row struct{ Body string }
+	err := s.app.DB().NewQuery("SELECT coalesce((SELECT body FROM dartex_state WHERE id=1),'') AS body").One(&row)
+	if err != nil {
+		return err
+	}
+	if row.Body != "" {
+		return json.Unmarshal([]byte(row.Body), &s.state)
+	}
+	s.state = State{Enabled: true, Sources: map[string]Observation{}, Access: "Unknown", Incident: "Ready"}
+	for _, p := range lab.Plugins {
+		s.state.Sources[p.ID] = Observation{ID: p.ID, Name: p.Name, Source: p.Source, Enabled: true}
+	}
+	s.state.record("Created the isolated reporting lab")
+	return s.save()
+}
+func (s *Server) save() error {
+	raw, err := json.Marshal(s.state)
+	if err != nil {
+		return err
+	}
+	_, err = s.app.DB().NewQuery("INSERT OR REPLACE INTO dartex_state(id,body) VALUES (1,{:body})").Bind(dbx.Params{"body": string(raw)}).Execute()
+	return err
+}
+func (s *Server) snapshot(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(struct {
+		State
+		Running bool
+	}{s.state, s.running})
+}
+func (s *Server) available(id string) bool {
+	return s.state.Enabled && !s.state.Stopped && s.state.Sources[id].Enabled
+}
+func (s *Server) invalidate(id string) {
+	s.generation[id]++
+	item := s.state.Sources[id]
+	if !s.available(id) {
+		item.NeedsRefresh = true
+		s.state.Sources[id] = item
+		if id == "linux" || id == "postgresql" {
+			s.state.Access = "Unknown"
+		}
+	}
+	if cancel := s.active[id]; cancel != nil {
+		cancel()
+	}
+}
+func (s *Server) change(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Action, ID string
+		Value      bool
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&input) != nil {
+		http.Error(w, "Invalid request", 400)
+		return
+	}
+	s.Lock()
+	defer s.Unlock()
+	previous, _ := json.Marshal(s.state)
+	switch input.Action {
+	case "map":
+		if !s.state.Enabled || s.state.Stopped || s.running {
+			http.Error(w, "Mapping unavailable", 409)
+			return
+		}
+		s.running = true
+		go s.mapLab()
+		s.snapshot(w)
+		return
+	case "global", "stop", "all":
+		if input.Action == "global" {
+			s.state.Enabled = input.Value
+		}
+		if input.Action == "stop" {
+			s.state.Stopped = input.Value
+		}
+		for id, item := range s.state.Sources {
+			if input.Action == "all" {
+				item.Enabled = input.Value
+				s.state.Sources[id] = item
+			}
+			s.invalidate(id)
+		}
+		label := map[string]string{"global": "Plugin dispatch", "stop": "Emergency stop", "all": "All plugin selections"}[input.Action]
+		s.state.record(label + onOff(input.Value))
+	case "plugin":
+		item, ok := s.state.Sources[input.ID]
+		if !ok {
+			http.Error(w, "Unknown plugin", 404)
+			return
+		}
+		item.Enabled = input.Value
+		s.state.Sources[input.ID] = item
+		s.invalidate(input.ID)
+		s.state.record(item.Name + onOff(input.Value))
+	case "incident":
+		allowed := map[string]string{"Ready": "Open", "Open": "Investigating", "Investigating": "Resolved", "Resolved": "Open"}
+		if next := allowed[s.state.Incident]; next == "" || input.ID != next {
+			http.Error(w, "Incident changed, reload it", 409)
+			return
+		}
+		s.state.Incident = input.ID
+		s.state.record("Synthetic INC-82 · " + input.ID)
+	default:
+		http.Error(w, "Unknown request", 400)
+		return
+	}
+	if err := s.save(); err != nil {
+		json.Unmarshal(previous, &s.state)
+		s.state.Stopped = true
+		http.Error(w, "Storage error. Dispatch suspended.", 500)
+		return
+	}
+	s.snapshot(w)
+}
+func onOff(on bool) string {
+	if on {
+		return " enabled"
+	}
+	return " disabled"
+}
+
+func (s *Server) mapLab() {
+	s.Lock()
+	jobs := map[string]int{}
+	for id := range s.state.Sources {
+		if s.available(id) {
+			jobs[id] = s.generation[id]
+		}
+	}
+	s.Unlock()
+	readings := map[string]Observation{}
+	for _, p := range lab.Plugins {
+		s.Lock()
+		version, ok := jobs[p.ID]
+		if !ok || !s.available(p.ID) || s.generation[p.ID] != version {
+			s.Unlock()
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
+		s.active[p.ID] = cancel
+		item := s.state.Sources[p.ID]
+		item.Calls++
+		s.state.Sources[p.ID] = item
+		s.Unlock()
+		result, err := p.Read(ctx)
+		cancel()
+		s.Lock()
+		delete(s.active, p.ID)
+		if err == nil {
+			item.Observed = now()
+			item.NeedsRefresh = false
+			item.Result = result
+			item.Failure = ""
+		} else {
+			log.Printf("collector %s failed (%T)", p.ID, err)
+			item.Failure = "Check failed. Last successful evidence retained."
+		}
+		readings[p.ID] = item
+		s.Unlock()
+	}
+	s.Lock()
+	defer s.Unlock()
+	defer func() { s.running = false }()
+	before, _ := json.Marshal(s.state)
+	count, failed := 0, 0
+	for id, item := range readings {
+		if !s.available(id) || s.generation[id] != jobs[id] {
+			continue
+		}
+		s.state.Sources[id] = item
+		count++
+		if item.Failure != "" {
+			failed++
+		}
+	}
+	if count == 0 {
+		return
+	}
+	a, b := s.state.Sources["linux"], s.state.Sources["postgresql"]
+	old := s.state.Access
+	s.state.Access = "Unknown"
+	valid := func(id string) bool {
+		v, ok := readings[id]
+		return ok && v.Failure == "" && s.available(id) && s.generation[id] == jobs[id]
+	}
+	if valid("linux") && valid("postgresql") && a.Result.Proof && !b.Result.Proof {
+		s.state.Access = "Denied"
+	} else if valid("linux") && valid("postgresql") && a.Result.Proof && b.Result.Proof {
+		s.state.Access = "Verified"
+	}
+	if old != s.state.Access {
+		s.state.record("report-reader · " + old + " to " + s.state.Access)
+	}
+	s.state.LastRun = now()
+	s.state.record(fmt.Sprintf("Mapping finished · %d checked · %d failed", count, failed))
+	rev, err := publish(s.state)
+	if err == nil {
+		s.state.Revision = rev
+		err = s.save()
+	}
+	if err != nil {
+		log.Printf("could not publish snapshot (%T)", err)
+		json.Unmarshal(before, &s.state)
+		s.state.Stopped = true
+		s.state.record("Publication failed. Dispatch suspended.")
+		if s.save() != nil {
+			log.Print("persistence unavailable")
+		}
+	}
+}
+
+const wiki = "/data/wiki"
+
+func git(args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = wiki
+	out, err := cmd.Output()
+	return strings.TrimSpace(string(out)), err
+}
+func publish(state State) (string, error) {
+	if err := os.MkdirAll(wiki, 0700); err != nil {
+		return "", err
+	}
+	if _, err := git("init", "-q"); err != nil {
+		return "", err
+	}
+	var body strings.Builder
+	fmt.Fprintf(&body, "# Reporting lab\n\n## Account access\n\napp-01 / report-reader → db-01 / orders-pg · SELECT daily_totals · %s\n", state.Access)
+	for _, p := range lab.Plugins {
+		o := state.Sources[p.ID]
+		if !o.Enabled || o.NeedsRefresh {
+			fmt.Fprintf(&body, "\n## %s\n\n%s\n\nCollection paused or awaiting refresh. Earlier observation: %s\n", o.Name, o.Source, o.Result.Summary)
+			continue
+		}
+		fmt.Fprintf(&body, "\n## %s\n\n%s\n\n%s %s\n", o.Name, o.Source, o.Result.Summary, o.Failure)
+	}
+	semantic := fmt.Sprintf("%x", sha256.Sum256([]byte(body.String())))
+	if state.Revision != "" {
+		previous, err := git("show", state.Revision+":index.md")
+		if err != nil {
+			return "", err
+		}
+		if strings.Contains(previous, "facts: "+semantic+"\n") {
+			return state.Revision, nil
+		}
+	}
+	var meta strings.Builder
+	fmt.Fprintf(&meta, "---\nenvironment: lab\nfacts: %s\npublished: %s\nevidence:\n", semantic, state.LastRun)
+	for _, p := range lab.Plugins {
+		fmt.Fprintf(&meta, "  %s: %s\n", p.ID, state.Sources[p.ID].Observed)
+	}
+	content := meta.String() + "---\n" + body.String()
+	if err := os.WriteFile(filepath.Join(wiki, "index.md"), []byte(content), 0600); err != nil {
+		return "", err
+	}
+	if _, err := git("add", "index.md"); err != nil {
+		return "", err
+	}
+	if _, err := git("-c", "user.name=Dartex", "-c", "user.email=beta@dartex.invalid", "commit", "-q", "--allow-empty", "-m", "Mapping "+state.LastRun); err != nil {
+		return "", err
+	}
+	return git("rev-parse", "HEAD")
+}
+func (s *Server) history(w http.ResponseWriter, r *http.Request) {
+	s.Lock()
+	defer s.Unlock()
+	rev := s.state.Revision
+	if rev == "" {
+		http.Error(w, "Run mapping to publish the first wiki.", 404)
+		return
+	}
+	versions, err := git("log", "--format=%H %s", "-60", rev)
+	if err != nil {
+		http.Error(w, "History unavailable", 503)
+		return
+	}
+	if r.URL.Path == "/api/history" {
+		io.WriteString(w, versions)
+		return
+	}
+	if selected := r.URL.Query().Get("rev"); selected != "" {
+		allowed := false
+		for _, line := range strings.Split(versions, "\n") {
+			id, _, _ := strings.Cut(line, " ")
+			if id == selected {
+				allowed = true
+			}
+		}
+		if !allowed {
+			http.NotFound(w, r)
+			return
+		}
+		rev = selected
+	}
+	data, err := git("show", rev+":index.md")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	io.WriteString(w, data)
+}
+func main() {
+	if os.Getenv("DARTEX_MODE") != "lab" {
+		log.Fatal("Set DARTEX_MODE=lab to start the isolated beta")
+	}
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: "/data/pb_data"})
+	if err := app.Bootstrap(); err != nil {
+		log.Fatal(err)
+	}
+	defer app.ResetBootstrapState()
+	s := &Server{app: app, active: map[string]context.CancelFunc{}, generation: map[string]int{}}
+	if err := s.load(); err != nil {
+		log.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) { s.Lock(); defer s.Unlock(); s.snapshot(w) })
+	mux.HandleFunc("POST /api/control", s.change)
+	mux.HandleFunc("GET /api/history", s.history)
+	mux.HandleFunc("GET /api/wiki", s.history)
+	mux.HandleFunc("GET /license", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		http.ServeFile(w, r, "/LICENSE")
+	})
+	mux.Handle("GET /", http.FileServerFS(web.Assets))
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if r.Host != "127.0.0.1:8740" && r.Host != "localhost:8740" {
+			http.Error(w, "Local lab only", 403)
+			return
+		}
+		if r.Method == "POST" && (r.Header.Get("X-Dartex") != "lab" || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "http://"+r.Host)) {
+			http.Error(w, "Rejected origin", 403)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+	if s.state.LastRun == "" {
+		s.running = true
+		go s.mapLab()
+	}
+	log.Print("Dartex beta · synthetic lab only · use at your own risk · see /license")
+	server := http.Server{Addr: ":8740", Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 12 * time.Second, WriteTimeout: 20 * time.Second}
+	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+}

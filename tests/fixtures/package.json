@@ -1,0 +1,5 @@
+{
+  "dependencies": {
+    "@pompeii-labs/emulate-okta": "0.9.0"
+  }
+}
