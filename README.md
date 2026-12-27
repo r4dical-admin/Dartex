@@ -51,6 +51,8 @@ Service names are `db`, `aws`, `kube`, `okta`, `cloudflare`, `sample`, `nginx`, 
 - **Inherited context** shows shared identity and trust facts from the environment and any intermediate scopes. Confirm applicability and local overrides before relying on a parent policy. An Okta group on the environment page establishes directory membership. SSH access still needs evidence on the host.
 - **Related assets** takes you to the pages for linked identities, consumers, services and datastores. **Mitigation options** records the expected impact and how to verify each change. The console uses collected facts and Git revisions for actual lab state.
 
+Open the latest revision of a wiki page and select **Edit Markdown** to edit its raw text. **Read page** switches back to the saved page and keeps your draft. Saving creates a Git revision and preserves your edit across mapping runs. **Collected wiki evidence** shows what the plugins reported. To return to the generated page, load the collected Markdown in the editor and save it.
+
 ## Where data lives
 
 All application storage stays on local container volumes.

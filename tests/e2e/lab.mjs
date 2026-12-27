@@ -34,7 +34,7 @@ async function setSwitch(name,value){
  if((await sw.getAttribute('aria-checked'))!==String(value))await sw.click()
  await page.locator('[role="switch"][aria-label="'+name+'"][aria-checked="'+value+'"]').waitFor()
 }
-let revoked=false,awsDown=false
+let revoked=false,awsDown=false,editedWiki=false
 try{
  await page.goto(base)
  await nav('Impact map')
@@ -130,13 +130,56 @@ try{
  assert.match(raw,/no SELECT grant/)
  assert.equal((await fetch(base+'/api/wiki?page=..%2Findex')).status,404)
  assert.equal((await fetch(base+'/api/wiki?rev=HEAD')).status,404)
+ assert.equal(await button('Edit Markdown').count(),0,'Historical revisions are read-only')
+ await page.goto(base+'/#wiki/lab/users/report-reader')
+ await button('Edit Markdown').click()
+ const editor = page.getByLabel('Raw Markdown',{exact:true})
+ await editor.waitFor()
+ const originalMarkdown = await editor.inputValue()
+ assert.match(originalMarkdown,/# report-reader/)
+ const note = '\n## Responder handoff\n\n**Confirm impact** with the reporting owner.\n'
+ const change = originalMarkdown + note +
+  '\n[Orders](../datastores/orders.md)\n\n<img src="/unexpected" alt="Raw HTML marker">\n'
+ await editor.fill(change)
+ await button('Read page').click()
+ await page.locator('.dw-page').getByRole('heading',{name:'report-reader',exact:true}).waitFor()
+ await button('Edit Markdown').click()
+ await editor.waitFor()
+ assert.equal(await editor.inputValue(),change)
+ await button('Save Markdown').click()
+ editedWiki=true
+ await page.locator('.wiki-markdown strong').filter({hasText:'Confirm impact'}).waitFor()
+ assert.equal(await page.locator('.wiki-markdown img').count(),0)
+ assert.equal(await page.locator('.wiki-markdown').getByRole('link',{name:'Orders',exact:true}).getAttribute('href'),'#wiki/lab/datastores/orders')
+ const editRevision=(await state()).Revision
+ assert.notEqual(editRevision,revokedState.Revision)
+ const rawURL=base+'/api/wiki?environment=lab&page=users%2Freport-reader'
+ assert.equal(await (await fetch(rawURL)).text(),change)
+ const stale=await fetch(base+'/api/wiki',{method:'POST',headers:{'X-Dartex':'lab'},body:JSON.stringify({
+  Environment:'lab',Page:'users/report-reader',Revision:revokedState.Revision,Markdown:'Outdated edit',
+ })})
+ assert.equal(stale.status,409)
+ await page.reload()
+ await page.getByRole('heading',{name:'Responder handoff'}).waitFor()
  lab('grant');revoked=false
  assert.equal((await fetch('http://127.0.0.1:8742/')).status,200)
- const final=await run()
- assert.equal(final.Access,'Verified')
- assert.match(final.Sources.aws.Result.Summary,/0 buckets/)
+ const refreshed=await run()
+ assert.equal(refreshed.Access,'Verified')
+ assert.notEqual(refreshed.Revision,editRevision)
+ await page.getByRole('heading',{name:'Responder handoff'}).waitFor()
+ await page.getByText('Collected wiki evidence',{exact:true}).click()
+ await page.locator('.wiki-collected .dw-facts').getByText(/report-reader can read daily_totals/).waitFor()
+ await button('Edit Markdown').click()
+ await button('Load collected Markdown').click()
+ await page.getByText('Collected Markdown loaded as a draft.',{exact:true}).waitFor()
+ await button('Save Markdown').click()
+ await page.locator('.dw-page .dw-facts').getByText(/report-reader can read daily_totals/).waitFor()
+ editedWiki=false
+ const final=await state()
  assert.equal(final.Sources.aws.Failure,'')
+ assert.match(final.Sources.aws.Result.Summary,/0 buckets/)
  assert.equal((await run()).Revision,final.Revision)
+ console.log('PASS: raw Markdown toggle, Git edits, conflict rejection, remapping and restore')
  await nav('Incidents')
  await page.locator('article [data-act="incident"]').waitFor()
  if(await button('Replay alert').count())await button('Replay alert').click()
@@ -160,6 +203,14 @@ try{
  assert.deepEqual(errors,[])
  console.log('PASS: local file with AWS offline, grant removal and restoration, Git history, incident exercise and mobile layout')
 }finally{
+ if(editedWiki){
+  const latest=await state()
+  const rawURL=base+'/api/wiki?environment=lab&page=users%2Freport-reader'
+  const markdown=await (await fetch(rawURL+'&view=collected')).text()
+  await fetch(base+'/api/wiki',{method:'POST',headers:{'X-Dartex':'lab'},body:JSON.stringify({
+   Environment:'lab',Page:'users/report-reader',Revision:latest.Revision,Markdown:markdown,
+  })})
+ }
  if(revoked)lab('grant')
  if(awsDown)lab('start','aws')
  await browser.close()

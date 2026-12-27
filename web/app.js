@@ -200,7 +200,8 @@ async function wiki(seq){
  const query=new URLSearchParams({environment:id})
  const entries=(await (await request('/api/history?'+query)).text()).split('\n')
  if(seq!==sequence)return
- const rev=revision||entries[0].split(' ')[0]
+ const latest=entries[0].split(' ')[0]
+ const rev=revision||latest
  query.set('rev',rev)
  const tree=await fetch('/api/wiki-tree?'+query)
  if(seq!==sequence)return
@@ -218,12 +219,28 @@ async function wiki(seq){
   if(!tree.ok)throw Error(await tree.text())
   const snapshot=await tree.json()
   if(seq!==sequence)return
-  if(Object.hasOwn(snapshot.Pages,page))query.set('page',page)
-  const toolbar='<div class="dw-archives">'+versions+'<a id="raw" target="_blank" rel="noopener" href="/api/wiki?'+esc(query)+'">Raw Markdown</a></div>'
+  const hasFile=Object.hasOwn(snapshot.Pages,page)
+  const mayEdit=hasFile&&rev===latest
+  if(hasFile)query.set('page',page)
+  const rawURL='/api/wiki?'+query
+  const rendered=hasFile?await request(rawURL+'&view=rendered-edit'):null
+  const edited=rendered?.status===200?await rendered.json():null
+  if(seq!==sequence)return
+  const raw=hasFile?'<a id="raw" target="_blank" rel="noopener" href="'+esc(rawURL)+'">Raw Markdown</a>':''
+  const edit=mayEdit?'<button class="btn" id="edit-markdown" aria-controls="wiki-edit-panel" aria-expanded="false">Edit Markdown</button>':''
+  const toolbar='<div class="dw-archives">'+versions+raw+edit+'</div>'
   content.innerHTML=wikiReader.render(snapshot,selection,{toolbar})
+  if(edited)wikiEditor.showEditedPage(edited)
+  if(mayEdit)wikiEditor.attach({id,page,rev,url:rawURL,edited})
  }
  $('versions').onchange=()=>{location.hash=wikiReader.path(id,page,$('versions').value)}
- wikiReader.focusSection(selection)
+ const editedMitigations=document.querySelector('.wiki-markdown #mitigation-options')
+ if(selection.section==='mitigations'&&editedMitigations)editedMitigations.scrollIntoView({block:'start'})
+ else{
+  const collected=document.querySelector('.wiki-collected')
+  if(selection.section==='mitigations'&&collected)collected.open=true
+  wikiReader.focusSection(selection)
+ }
 }
 function render(){
  const seq=++sequence, name=current()
@@ -238,6 +255,8 @@ function render(){
  $('stop').textContent=state.Stopped?'Resume dispatch':'Emergency stop'
  notice(state.Stopped?'Emergency stop active. Stored evidence is available.':!state.Enabled?'Collection paused. Showing earlier observations.':'')
  if(name==='wiki'){
+  const editor=$('wiki-edit-panel')
+  if(editor&&!editor.hidden&&editor.dataset.route===location.hash)return
   $('content').innerHTML='<p>Reading revision…</p>'
   wiki(seq).catch(e=>{if(seq===sequence)$('content').textContent=e.message})
  }else $('content').innerHTML=({environments, map:overview,plugins,incident,activity})[name]()

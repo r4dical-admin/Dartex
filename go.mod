@@ -9,6 +9,7 @@ require (
 	github.com/jackc/pgx/v5 v5.7.6
 	github.com/pocketbase/dbx v1.11.0
 	github.com/pocketbase/pocketbase v0.30.4
+	github.com/yuin/goldmark v1.8.8
 	golang.org/x/crypto v0.43.0
 )
 

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"dartex/internal/lab"
@@ -538,32 +539,55 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 		}
 		rev = selected
 	}
-	filename, contentType := "index.md", "text/markdown; charset=utf-8"
 	if r.URL.Path == "/api/wiki-tree" {
-		filename, contentType = "wiki.json", "application/json; charset=utf-8"
-	} else if page := r.URL.Query().Get("page"); page != "" && page != "overview" {
-		// Resolve against the selected revision's generated catalog. Never
-		// interpolate a request path directly into a Git object reference.
-		raw, err := git("show", rev+":wiki.json")
-		var tree wiki.Snapshot
-		if err != nil || json.Unmarshal([]byte(raw), &tree) != nil {
+		data, err := repository.read(rev, "wiki.json")
+		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
-		p, ok := tree.Pages[page]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		filename = p.ID + ".md"
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Write(data)
+		return
 	}
-	data, err := git("show", rev+":"+filename)
-	if err != nil {
+	page := r.URL.Query().Get("page")
+	if page == "" {
+		page = "overview"
+	}
+	tree, err := repository.tree(rev)
+	if page != "overview" && (err != nil || tree.Pages[page].ID != page) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", contentType)
-	io.WriteString(w, data)
+	file := wikiPageFile(page)
+	edit, editErr := repository.read(rev, editFile(page))
+	if r.URL.Query().Get("view") == "rendered-edit" {
+		if editErr != nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		var rendered bytes.Buffer
+		var pinned string
+		if rev != s.state.Revisions[id] {
+			pinned = rev
+		}
+		if err != nil || tree.RenderMarkdown(&rendered, edit, file, pinned) != nil {
+			http.Error(w, "Could not render the edited page.", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(struct{ HTML string }{rendered.String()})
+		return
+	}
+	data := edit
+	if editErr != nil || r.URL.Query().Get("view") == "collected" {
+		data, err = repository.read(rev, file)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Write(data)
 }
 func main() {
 	if os.Getenv("DARTEX_MODE") != "lab" {
@@ -583,6 +607,7 @@ func main() {
 	mux.HandleFunc("POST /api/control", s.change)
 	mux.HandleFunc("GET /api/history", s.history)
 	mux.HandleFunc("GET /api/wiki", s.history)
+	mux.HandleFunc("POST /api/wiki", s.editWiki)
 	mux.HandleFunc("GET /api/wiki-tree", s.history)
 	mux.HandleFunc("GET /license", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
