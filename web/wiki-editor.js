@@ -5,7 +5,7 @@ const wikiEditor = (() => {
     const toggle = document.getElementById('edit-markdown')
     const article = document.querySelector('.dw-page')
     const panel = document.createElement('section')
-    panel.className = 'wiki-edit-panel dw-page'
+    panel.className = 'wiki-edit-panel'
     panel.id = 'wiki-edit-panel'
     panel.dataset.route = location.hash
     panel.hidden = true

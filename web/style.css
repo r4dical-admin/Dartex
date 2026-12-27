@@ -112,6 +112,7 @@ dialog::backdrop{background:#07142566}
  #stop{font-size:.8rem;padding:8px}
 }
 
+.wiki-edit-panel{background:white;border:1px solid var(--border);border-radius:12px;padding:clamp(16px,3vw,36px)}
 .wiki-edit-panel label{display:block;font-weight:650;margin-bottom:8px}
 .wiki-edit-panel textarea{display:block;width:100%;min-height:22rem;resize:vertical;padding:14px;border:1px solid var(--border);border-radius:7px;font:14px/1.55 ui-monospace,monospace;color:#142332;background:#f8fbfa}
 .wiki-edit-panel textarea:focus-visible{outline:3px solid #4b9beb;outline-offset:2px}
