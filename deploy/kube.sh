@@ -19,12 +19,30 @@ for i in $(seq 1 60); do
   if k get --raw=/readyz >/dev/null 2>&1; then break; fi
   sleep 1
 done
-k create role inventory --verb=get,list --resource=deployments.apps,services,serviceaccounts,rolebindings.rbac.authorization.k8s.io
+k create role inventory --verb=get,list --resource=deployments.apps,services,serviceaccounts,rolebindings.rbac.authorization.k8s.io,cronjobs.batch
 k create rolebinding inventory --role=inventory --user=dartex
 k create serviceaccount reports
 k create deployment reports --image=localhost/dartex-sample:beta
 k set serviceaccount deployment/reports reports
 k expose deployment reports --port=8080
+k create -f - <<'YAML'
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: reports-refresh
+spec:
+  schedule: "0 5 * * *"
+  suspend: true
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          serviceAccountName: reports
+          restartPolicy: Never
+          containers:
+            - name: reports
+              image: localhost/dartex-sample:beta
+YAML
 cp tls.crt /keys/ca
 echo "$reader" > /keys/token
 touch /tmp/ready

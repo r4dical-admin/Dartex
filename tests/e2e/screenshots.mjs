@@ -1,11 +1,29 @@
 // Capture the running synthetic environment and the matching static website.
 import { chromium } from 'playwright-core'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 
 const output = new URL('../../docs/screenshots/', import.meta.url)
 await mkdir(output, {recursive: true})
+const types = {html:'text/html',js:'application/javascript',css:'text/css',json:'application/json'}
+const web = createServer(async (req, res) => {
+  const name = new URL(req.url,'http://127.0.0.1').pathname.slice(1) || 'index.html'
+  if (!/^[a-z][a-z0-9-]*\.(html|js|css|json)$/.test(name)) {
+    res.writeHead(404).end()
+    return
+  }
+  try {
+    const body = await readFile(new URL('../../website/'+name,import.meta.url))
+    res.writeHead(200,{'Content-Type':types[name.split('.').at(-1)]}).end(body)
+  } catch {
+    res.writeHead(404).end()
+  }
+})
+web.listen(0,'127.0.0.1')
+await once(web,'listening')
 const browser = await chromium.launch({channel: 'chrome', headless: true})
 try {
   const page = await browser.newPage({viewport: {width: 1400, height: 1240}, timezoneId: 'UTC'})
@@ -17,7 +35,7 @@ try {
 
   const websiteOnly = process.argv.includes('--website-only')
   async function captureLab() {
-    await page.goto('http://127.0.0.1:8740/')
+    await page.goto('http://127.0.0.1:8740/#environments')
     await page.locator('.environment-row, .flow').first().waitFor()
     if (await page.locator('a[href="#environments/lab"]').count()) await page.locator('a[href="#environments/lab"]').click()
     await page.getByText('9 of 9 current', {exact: true}).waitFor()
@@ -43,7 +61,7 @@ try {
   if (!websiteOnly) await captureLab()
   await page.setViewportSize({width: 1440, height: 900})
   await page.emulateMedia({reducedMotion:'reduce'})
-  const home = new URL('../../website/index.html', import.meta.url).href
+  const home = 'http://127.0.0.1:'+web.address().port+'/index.html'
   const wiki = new URL('wiki.html', home).href
   const link = name => page.getByRole('link',{name,exact:true})
   const widths = [1024,768,390,320]
@@ -55,7 +73,7 @@ try {
   await page.getByRole('heading',{name:'Respond at machine speed.',level:1}).waitFor()
   await page.getByText('Prepare for ARTEX-style AI attacks',{exact:true}).waitFor()
   assert.match(await page.locator('.hero p').innerText(), /preparation/i)
-  assert.equal(await page.locator('.hero a[href*="wiki"], #demo, #finding, pre').count(), 0)
+  assert.equal(await page.locator('#demo, #finding, pre').count(), 0)
   await page.waitForFunction(() => document.getElementById('field').width >= 1440)
   await capture('website', page.locator('.hero'))
   await link('How mapping works').click()
@@ -65,7 +83,7 @@ try {
   for (const [i, term] of [/orchestrator/i,/subagent/i,/ad hoc script/i,/wiki/i].entries()) {
     assert.match(await loop.nth(i).innerText(), term)
   }
-  await link('Explore modules').click()
+  await link('Modules').click()
   await page.waitForURL(/#modules$/)
   assert.deepEqual(await page.locator('.modules h3').allTextContents(),
     ['Environments','Plugins','Environment wiki','Impact map','Incidents','Activity'])
@@ -86,54 +104,48 @@ try {
     if (width===390 || width===768) await page.locator('.hero').screenshot({path:'/tmp/dartex-hero-'+width+'.png'})
   }
   await link('Read the lab mitigations').click()
-  await page.waitForURL(wiki+'#mitigations')
-  const wikiNav = page.getByRole('navigation',{name:'Wiki pages'})
-  const checkPage = async name => {
-    await page.getByRole('heading',{level:1,name,exact:true}).waitFor()
-    assert.equal(await page.locator('.pages article:visible').count(),1)
-    assert.equal(await wikiNav.locator('[aria-current="page"]').innerText(),name)
-    assert.equal(await page.locator('#page-name').innerText(),name)
-  }
-  await checkPage('Mitigations')
-  const pages = ['Mitigations','Environment','Hosts','Services','Identities','Dependencies','Evidence']
-  assert.deepEqual(await wikiNav.getByRole('link').allTextContents(),pages)
-  assert.equal(await page.locator('button,input,form').count(),0)
-  assert.equal(await page.locator('#mitigations dt').count(),3)
+  await page.waitForURL(wiki+'#wiki/lab/users/report-reader?section=mitigations')
+  const heading = name => page.getByRole('heading',{name,exact:true,level:1}).waitFor()
+  const article = page.locator('.dw-page')
+  await heading('report-reader')
+  await article.getByRole('heading',{name:'Mitigation options',exact:true}).waitFor()
+  assert.match(await article.innerText(),/Both routes return HTTP 403/)
   await page.setViewportSize({width:1440,height:1250})
   await page.mouse.move(0,0)
+  await page.evaluate(async()=>{window.scrollTo(0,0);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))})
   await capture('website-wiki')
-  for (const name of pages.slice(1)) {
-    await wikiNav.getByRole('link',{name,exact:true}).click()
-    await checkPage(name)
-  }
-  await page.goBack()
-  await checkPage('Dependencies')
-  await page.reload()
-  await checkPage('Dependencies')
-  await link('response options').click()
-  await checkPage('Mitigations')
-  await link('last mapping run').click()
-  await checkPage('Evidence')
   await link('Back to response planning').click()
   await page.waitForURL(home+'#response')
-  await link('Lab wiki').click()
-  await checkPage('Mitigations')
-  for (const width of widths) {
-    await checkWidth(width)
-    if (width===390) await page.screenshot({path:'/tmp/dartex-wiki-mobile.png'})
-    await wikiNav.getByRole('link',{name:'Services'}).click()
-    await checkPage('Services')
-    await checkWidth(width)
-    await wikiNav.getByRole('link',{name:'Mitigations'}).click()
-    await checkPage('Mitigations')
+  await link('Explore the lab wiki').click()
+  await heading('Environment wiki')
+  await page.locator('.dw-environments').getByRole('link',{name:/Reporting lab/}).click()
+  await heading('Reporting lab')
+  const nav=page.getByRole('navigation',{name:'Wiki sections'})
+  for(const category of ['Clusters','Hosts','Users','Datastores','Services and systems','Network and environment services']){
+    await nav.getByRole('link',{name:category,exact:true}).click()
+    await heading(category)
   }
-  for (const url of [wiki,wiki+'#unknown',home+'#demo']) {
-    await page.goto(url)
-    await checkPage('Mitigations')
-  }
+  await nav.getByRole('link',{name:'Clusters',exact:true}).click()
+  await article.getByRole('link',{name:'Reporting Kubernetes',exact:true}).click()
+  await heading('Reporting Kubernetes')
+  await article.getByText(/reports-refresh.*runs as reports/).waitFor()
+  await article.getByRole('link',{name:'kube-01',exact:true}).click()
+  await heading('kube-01')
+  await article.getByRole('heading',{name:'Inherited context'}).waitFor()
+  assert.doesNotMatch(await article.locator('.dw-fields').innerText(),/Reporting group|bearer tokens/)
+  assert.match(await article.innerText(),/Reporting group contains Alex/)
+  await page.reload()
+  await heading('kube-01')
+  for (const width of widths) await checkWidth(width)
+  await page.goto(wiki+'#wiki/preview/hosts/edge-01')
+  await heading('edge-01')
+  assert.doesNotMatch(await article.innerText(),/Reporting group|report-reader/)
+  await page.goto(home+'#demo')
+  await heading('Environment wiki')
   assert.deepEqual(errors, [])
   if (!websiteOnly) console.log('PASS: environment, console, plugin instances and saved local report')
   console.log('PASS: mapping loop, modules, response planning, wiki navigation, deep links and responsive layouts')
 } finally {
   await browser.close()
+  web.close()
 }

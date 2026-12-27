@@ -18,7 +18,7 @@ const esc = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;'
 const date = at => at ? new Date(at).toLocaleString('en-GB',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'UTC'})+' UTC' : 'Awaiting collection'
 let state, tab='impact', focusID='app', sequence=0, pending=false
 const route=()=>location.hash.slice(1).split('/')
-const current=()=>Object.hasOwn(nav,route()[0])?route()[0]:'environments'
+const current=()=>Object.hasOwn(nav,route()[0])?route()[0]:'wiki'
 const enabled=o=>state.Enabled && !state.Stopped && state.Plugins[o.PluginID] && o.Enabled
 const live=o=>enabled(o) && !o.Failure && !o.NeedsRefresh && o.Observed
 const environment=id=>state.Environments.find(e=>e.ID===id)
@@ -44,7 +44,7 @@ function sourceCard(o){
 function evidence(ids){
  const cards=ids.split(',').map(id=>sourceCard(state.Sources[id])).join('')
  const env=state.Sources[ids.split(',')[0]].Environment
- show('<h2>Supporting evidence</h2>'+cards+'<a href="#wiki/'+env+'" data-close>Browse wiki history</a>')
+ show('<h2>Supporting evidence</h2>'+cards+'<a href="#wiki/'+env+'" data-close>Open environment wiki</a>')
 }
 function switcher(label,action,checked,id=''){
  return '<button role="switch" aria-label="'+esc(label)+'" aria-checked="'+checked+'" data-act="'+action+'" data-id="'+id+'"><span></span></button>'
@@ -184,23 +184,46 @@ async function request(url,args){
  return res
 }
 async function wiki(seq){
- const id=route()[1]||'lab',env=environment(id)
- if(!env)throw Error('Environment unavailable.')
- const picker=state.Environments.length>1?'<select id="wiki-env" aria-label="Wiki environment">'+state.Environments.map(e=>'<option value="'+e.ID+'" '+(e.ID===id?'selected':'')+'>'+esc(e.Name)+'</option>').join('')+'</select>':''
- $('content').innerHTML=title('Wiki',esc(env.Name)+' · Git revisions capture changes in collected evidence.',picker)+'<div id="history"></div>'
- if(!state.Revisions[id]){ $('history').textContent='Run mapping to publish the first wiki.';return }
- const entries=(await (await request('/api/history?environment='+id)).text()).split('\n')
- if(seq!==sequence)return
- $('history').innerHTML='<div class="panel"><div class="bar"><select id="versions" aria-label="Wiki revision">'+entries.map(row=>'<option value="'+esc(row.split(' ')[0])+'">'+esc(row.slice(0,8))+' · '+date(row.split(' ').at(-1))+'</option>').join('')+'</select><a id="raw" target="_blank">Raw Markdown</a></div><pre id="source"></pre></div>'
- const versions=$('versions')
- async function read(){
-  const rev=versions.value, url='/api/wiki?environment='+id+'&rev='+rev
-  $('raw').href=url
-  const md=await (await request(url)).text()
-  if(seq===sequence&&versions.value===rev)$('source').textContent=md
+ const selection=wikiReader.locationRoute()
+ const content=$('content')
+ const {id, page, revision}=selection
+ if(!id){
+  content.innerHTML=wikiReader.root(state.Environments, 'Browse the evidence, dependencies and response options for each environment.')
+  return
  }
- versions.onchange=()=>read().catch(err=>notice(err.message))
- await read()
+ const env=environment(id)
+ if(!env)throw Error('Environment unavailable.')
+ if(!state.Revisions[id]){
+  content.innerHTML='<a href="#wiki">Environments</a>'+title(env.Name,'Run mapping to publish the first wiki.')
+  return
+ }
+ const query=new URLSearchParams({environment:id})
+ const entries=(await (await request('/api/history?'+query)).text()).split('\n')
+ if(seq!==sequence)return
+ const rev=revision||entries[0].split(' ')[0]
+ query.set('rev',rev)
+ const tree=await fetch('/api/wiki-tree?'+query)
+ if(seq!==sequence)return
+ const versions='<label>Wiki revision <select id="versions" aria-label="Wiki revision">'+entries.map(row=>{
+  const hash=row.split(' ')[0]
+  return '<option value="'+esc(hash)+'" '+(hash===rev?'selected':'')+'>'+esc(hash.slice(0,8))+' · '+date(row.split(' ').at(-1))+'</option>'
+ }).join('')+'</select></label>'
+ if(tree.status===404){
+  // Old revisions only have the original Markdown page.
+  const legacy=await (await request('/api/wiki?'+query)).text()
+  if(seq!==sequence)return
+  content.innerHTML='<a href="#wiki">Environments</a>'+title(env.Name,'Archived single-page revision.')+
+   '<div class="panel"><div class="bar">'+versions+'</div><pre id="source">'+esc(legacy)+'</pre></div>'
+ }else{
+  if(!tree.ok)throw Error(await tree.text())
+  const snapshot=await tree.json()
+  if(seq!==sequence)return
+  if(Object.hasOwn(snapshot.Pages,page))query.set('page',page)
+  const toolbar='<div class="dw-archives">'+versions+'<a id="raw" target="_blank" rel="noopener" href="/api/wiki?'+esc(query)+'">Raw Markdown</a></div>'
+  content.innerHTML=wikiReader.render(snapshot,selection,{toolbar})
+ }
+ $('versions').onchange=()=>{location.hash=wikiReader.path(id,page,$('versions').value)}
+ wikiReader.focusSection(selection)
 }
 function render(){
  const seq=++sequence, name=current()
@@ -251,6 +274,5 @@ document.addEventListener('click',e=>{
 window.addEventListener('hashchange',()=>{if(state)render()})
 document.addEventListener('change',e=>{
  if(e.target.id==='subject'){focusID=e.target.value;render();$('subject').focus()}
- if(e.target.id==='wiki-env')location.hash='wiki/'+e.target.value
 })
 window.addEventListener('DOMContentLoaded',()=>sync())

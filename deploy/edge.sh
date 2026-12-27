@@ -7,7 +7,10 @@ if [ ! -s /ssh/id ]; then
 fi
 cp /etc/ssh/ssh_host_ed25519_key.pub /ssh/host.pub
 cp /ssh/id.pub /etc/ssh/authorized
+mkdir -p /ssh/activity
+chown inventory /ssh/activity
+chmod 0700 /ssh/activity
 /usr/sbin/sshd -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
   -o AllowUsers=inventory -o DisableForwarding=yes -o PermitTTY=no \
   -o AuthorizedKeysFile=/etc/ssh/authorized -o HostKey=/etc/ssh/ssh_host_ed25519_key \
-  -o 'ForceCommand=/bin/hostname'
+  -o 'ForceCommand=/usr/local/bin/ssh-inventory edge'

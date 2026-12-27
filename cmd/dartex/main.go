@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"dartex/internal/lab"
+	"dartex/internal/wiki"
 	"dartex/web"
 	"encoding/json"
 	"errors"
@@ -393,16 +394,16 @@ func (wiki wikiDir) git(args ...string) (string, error) {
 }
 func (s *Server) publish(env lab.Environment) (string, error) {
 	state := s.state
-	wiki := wikiFor(env)
-	git := wiki.git
-	if err := os.MkdirAll(string(wiki), 0700); err != nil {
+	repository := wikiFor(env)
+	git := repository.git
+	if err := os.MkdirAll(string(repository), 0700); err != nil {
 		return "", err
 	}
 	if _, err := git("init", "-q"); err != nil {
 		return "", err
 	}
+	var sources []wiki.Source
 	var body strings.Builder
-	fmt.Fprintf(&body, "# %s\n", env.Name)
 	if env.ID == "lab" {
 		fmt.Fprintf(&body, "\n## Account access\n\napp-01 / report-reader → db-01 / orders-pg · SELECT daily_totals · %s\n", state.Access)
 	}
@@ -411,14 +412,32 @@ func (s *Server) publish(env lab.Environment) (string, error) {
 			continue
 		}
 		o := state.Sources[p.ID]
-		fmt.Fprintf(&body, "\n## %s · %s\n\n%s · Instance %s\n\n", o.Name, o.Target, o.Source, o.ID)
-		if !s.available(o.ID) || o.NeedsRefresh {
-			fmt.Fprintf(&body, "Collection paused or awaiting refresh. Earlier observation · %s\n", o.Result.Summary)
-			continue
+		status := "Collected"
+		switch {
+		case !s.available(o.ID) || o.NeedsRefresh:
+			status = "Paused or awaiting refresh"
+		case o.Failure != "":
+			status = "Check failed · Retained evidence"
+		case o.Observed == "":
+			status = "Awaiting first observation"
 		}
-		fmt.Fprintf(&body, "%s %s\n", o.Result.Summary, o.Failure)
+		sources = append(sources, wiki.Source{
+			ID: o.ID, Plugin: o.Name, Target: o.Target, Status: status,
+			Observed: o.Observed, Summary: strings.TrimSpace(o.Result.Summary + " " + o.Failure), Facts: o.Result.Facts,
+		})
 	}
-	semantic := fmt.Sprintf("%x", sha256.Sum256([]byte(body.String())))
+	// Observation times do not create a new revision when configuration and
+	// evidence outcomes are unchanged.
+	canonicalSources := append([]wiki.Source(nil), sources...)
+	for i := range canonicalSources {
+		canonicalSources[i].Observed = ""
+	}
+	canonical := wiki.Build(env, "", canonicalSources)
+	facts, err := json.Marshal(canonical)
+	if err != nil {
+		return "", err
+	}
+	semantic := fmt.Sprintf("%x", sha256.Sum256(append(facts, body.String()...)))
 	if rev := state.Revisions[env.ID]; rev != "" {
 		previous, err := git("show", rev+":index.md")
 		if err != nil {
@@ -436,11 +455,35 @@ func (s *Server) publish(env lab.Environment) (string, error) {
 		}
 		fmt.Fprintf(&meta, "  %s: %s\n", p.ID, state.Sources[p.ID].Observed)
 	}
-	content := meta.String() + "---\n" + body.String()
-	if err := os.WriteFile(filepath.Join(string(wiki), "index.md"), []byte(content), 0600); err != nil {
+	snapshot := wiki.Build(env, state.LastRun, sources)
+	data, err := json.MarshalIndent(snapshot, "", "  ")
+	if err != nil {
 		return "", err
 	}
-	if _, err := git("add", "index.md"); err != nil {
+	dir := string(repository)
+	if err := os.WriteFile(filepath.Join(dir, "wiki.json"), data, 0600); err != nil {
+		return "", err
+	}
+	paths := []string{"wiki.json", "index.md"}
+	index := meta.String() + "---\n" + snapshot.Markdown("overview") + body.String()
+	if err := os.WriteFile(filepath.Join(dir, "index.md"), []byte(index), 0600); err != nil {
+		return "", err
+	}
+	for _, id := range snapshot.PageIDs() {
+		if id == "overview" {
+			continue
+		}
+		path := id + ".md"
+		full := filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0700); err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(full, []byte(snapshot.Markdown(id)), 0600); err != nil {
+			return "", err
+		}
+		paths = append(paths, path)
+	}
+	if _, err := git(append([]string{"add", "--"}, paths...)...); err != nil {
 		return "", err
 	}
 	if _, err := git("-c", "user.name=Dartex", "-c", "user.email=beta@dartex.invalid", "commit", "-q", "--allow-empty", "-m", "Mapping "+state.LastRun); err != nil {
@@ -455,18 +498,18 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	if id == "" {
 		id = "lab"
 	}
-	var wiki wikiDir
+	var repository wikiDir
 	for _, env := range s.environments {
 		if env.ID == id {
-			wiki = wikiFor(env)
+			repository = wikiFor(env)
 			break
 		}
 	}
-	if wiki == "" {
+	if repository == "" {
 		http.NotFound(w, r)
 		return
 	}
-	git := wiki.git
+	git := repository.git
 	rev := s.state.Revisions[id]
 	if rev == "" {
 		http.Error(w, "Run mapping to publish the first wiki.", 404)
@@ -495,12 +538,31 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 		}
 		rev = selected
 	}
-	data, err := git("show", rev+":index.md")
+	filename, contentType := "index.md", "text/markdown; charset=utf-8"
+	if r.URL.Path == "/api/wiki-tree" {
+		filename, contentType = "wiki.json", "application/json; charset=utf-8"
+	} else if page := r.URL.Query().Get("page"); page != "" && page != "overview" {
+		// Resolve against the selected revision's generated catalog. Never
+		// interpolate a request path directly into a Git object reference.
+		raw, err := git("show", rev+":wiki.json")
+		var tree wiki.Snapshot
+		if err != nil || json.Unmarshal([]byte(raw), &tree) != nil {
+			http.NotFound(w, r)
+			return
+		}
+		p, ok := tree.Pages[page]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		filename = p.ID + ".md"
+	}
+	data, err := git("show", rev+":"+filename)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Header().Set("Content-Type", contentType)
 	io.WriteString(w, data)
 }
 func main() {
@@ -521,6 +583,7 @@ func main() {
 	mux.HandleFunc("POST /api/control", s.change)
 	mux.HandleFunc("GET /api/history", s.history)
 	mux.HandleFunc("GET /api/wiki", s.history)
+	mux.HandleFunc("GET /api/wiki-tree", s.history)
 	mux.HandleFunc("GET /license", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		http.ServeFile(w, r, "/LICENSE")

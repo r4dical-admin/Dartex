@@ -22,6 +22,11 @@ type Result struct {
 	Summary string
 	// Proof is a normalized observation for the named synthetic resource.
 	Proof bool
+	Facts []Fact
+}
+
+func result(summary string, proof bool, facts ...Fact) Result {
+	return Result{Summary: summary, Proof: proof, Facts: facts}
 }
 
 var unexpected = errors.New("unexpected lab response")
@@ -78,7 +83,8 @@ func readHost(ctx context.Context, keyDir, endpoint, target string) (Result, err
 		if err := session.Run("hostname"); err != nil || strings.TrimSpace(output.String()) != target {
 			return Result{}, unexpected
 		}
-		return Result{"The pinned SSH endpoint confirmed the Linux host edge-01.", true}, nil
+		return result("The pinned SSH endpoint confirmed the Linux host edge-01.", true,
+			sshFacts(keyDir, "hosts/edge-01", "users/edge-inventory", key.PublicKey())...), nil
 	}
 	stdout, err := session.StdoutPipe()
 	if err != nil {
@@ -97,7 +103,40 @@ func readHost(ctx context.Context, keyDir, endpoint, target string) (Result, err
 	if identity.Host != "app-01" || identity.Target != "db-01" || identity.Role != "report-reader" || identity.Database != "orders" {
 		return Result{}, unexpected
 	}
-	return Result{"Reports on app-01 connected to orders on db-01 as report-reader.", true}, nil
+	facts := sshFacts(keyDir, "hosts/app-01", "users/app-inventory", key.PublicKey())
+	facts = append(facts,
+		fact("hosts/app-01", Services, "The Reports application answered the local metadata request.", "services/reports"),
+		fact("hosts/app-01", Software, "Dartex Reports application is installed and responded.", "services/reports"),
+		fact("hosts/app-01", Access, "Reports uses the report-reader role on orders. The PostgreSQL collector verifies the grant.", "users/report-reader"),
+		fact("services/reports", Accounts, "Configured PostgreSQL role: report-reader.", "users/report-reader"),
+		fact("services/reports", Access, "Database binding points to orders on db-01.", "datastores/orders"))
+	return result("Reports on app-01 connected to orders on db-01 as report-reader.", true, facts...), nil
+}
+
+// Use a bounded account activity summary from the fixed SSH command. The
+// inventory account is allowlisted. IPs, raw log lines and key bodies stay out
+// of the wiki, and this source makes no claim about a complete SSH audit log.
+func sshFacts(keyDir, host, identity string, accepted ssh.PublicKey) []Fact {
+	facts := []Fact{
+		fact(host, Auth, "SSH public-key authentication accepted for the pinned inventory connection."),
+		fact(host, Users, "Local SSH inventory account accepted. Other local users and SSO groups are outside this check.", identity),
+		fact(host, Trust, "Accepted inventory public-key fingerprint "+ssh.FingerprintSHA256(accepted)+". Other trusted keys were not enumerated.", identity),
+		fact(identity, Auth, "A public key authenticated to the constrained inventory command.", host),
+	}
+	stamp, err := os.ReadFile(keyDir + "/activity/inventory.last")
+	if err != nil {
+		return facts
+	}
+	at, err := time.Parse(time.RFC3339, strings.TrimSpace(string(stamp)))
+	if err != nil {
+		return facts
+	}
+	now := time.Now().UTC()
+	if !at.Before(now.AddDate(0, 0, -30)) && !at.After(now) {
+		message := "inventory appeared in the SSH inventory command activity log. Coverage is limited to this account and command."
+		facts = append(facts, fact(host, Logs, message, identity), fact(identity, Logs, message, host))
+	}
+	return facts
 }
 
 func postgres(ctx context.Context) (Result, error) {
@@ -115,12 +154,32 @@ func postgres(ctx context.Context) (Result, error) {
 	if other {
 		return Result{}, unexpected
 	}
-	if !allowed {
-		return Result{"report-reader has no SELECT grant on daily_totals. Report reads are denied.", false}, nil
+	var readerLogin, auditorLogin bool
+	err = db.QueryRow(ctx, `SELECT
+		(SELECT rolcanlogin FROM pg_roles WHERE rolname='report-reader'),
+		(SELECT rolcanlogin FROM pg_roles WHERE rolname='report-auditor')`).Scan(&readerLogin, &auditorLogin)
+	if err != nil {
+		return Result{}, err
 	}
-	return Result{"report-reader can read daily_totals. The control role report-auditor has no SELECT grant.", true}, nil
+	const orders = "datastores/orders"
+	const reader = "users/report-reader"
+	const auditor = "users/report-auditor"
+	facts := []Fact{
+		fact(orders, Auth, "The PostgreSQL inventory connection accepted password authentication. Other client authentication rules were not enumerated."),
+		fact(orders, Users, fmt.Sprintf("report-reader exists. Login enabled: %t.", readerLogin), reader),
+		fact(orders, Users, fmt.Sprintf("report-auditor exists. Login enabled: %t.", auditorLogin), auditor),
+		fact(orders, Accounts, "Reports connects as the report-reader service identity.", reader),
+		fact(reader, Auth, fmt.Sprintf("PostgreSQL role login enabled: %t.", readerLogin), orders),
+		fact(auditor, Auth, fmt.Sprintf("PostgreSQL role login enabled: %t.", auditorLogin), orders),
+		fact(auditor, Access, "No SELECT grant on daily_totals.", orders),
+	}
+	message := "report-reader has no SELECT grant on daily_totals. Report reads are denied."
+	if allowed {
+		message = "report-reader can read daily_totals. The control role report-auditor has no SELECT grant."
+	}
+	facts = append(facts, fact(orders, Access, message, reader), fact(reader, Access, message, orders))
+	return result(message, allowed, facts...), nil
 }
-
 func proxy(host, name string) func(context.Context) (Result, error) {
 	return func(ctx context.Context) (Result, error) {
 		req, err := http.NewRequestWithContext(ctx, "HEAD", "http://"+host+"/", nil)
@@ -136,12 +195,14 @@ func proxy(host, name string) func(context.Context) (Result, error) {
 			if res.StatusCode != http.StatusOK || res.Header.Get("X-Dartex-Site") != "preview" {
 				return Result{}, unexpected
 			}
-			return Result{"NGINX on edge-01 served the static Dartex website with HTTP 200.", true}, nil
+			message := "NGINX on edge-01 served the static Dartex website with HTTP 200."
+			return result(message, true, fact("services/website", Services, message)), nil
 		}
 		if res.Header.Get("X-Lab-Proxy") != name || (res.StatusCode != 200 && res.StatusCode != 403) {
 			return Result{}, unexpected
 		}
-		return Result{fmt.Sprintf("%s reached Reports on app-01. The app returned HTTP %d.", name, res.StatusCode), true}, nil
+		message := fmt.Sprintf("%s reached Reports on app-01. The app returned HTTP %d.", name, res.StatusCode)
+		return result(message, true, fact("services/"+host, Services, message, "services/reports")), nil
 	}
 }
 func inventory(ctx context.Context) (Result, error) {
@@ -153,7 +214,8 @@ func inventory(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{fmt.Sprintf("Read-only inventory · %d buckets returned by AWS Emulator.", len(list.Buckets)), true}, nil
+	message := fmt.Sprintf("Read-only inventory · %d buckets returned by AWS Emulator.", len(list.Buckets))
+	return result(message, true, fact("network/aws", Inventory, message)), nil
 }
 
 func get(ctx context.Context, client *http.Client, url, auth string, out any) error {
@@ -202,7 +264,51 @@ func kube(ctx context.Context) (Result, error) {
 	if service.Spec.Selector["app"] != "reports" || deployment.Spec.Template.Spec.ServiceAccountName != "reports" {
 		return Result{}, unexpected
 	}
-	return Result{"Deployment reports declares the reports service account. Service reports selects app=reports. Runtime status is unknown.", true}, nil
+	const cluster = "clusters/reporting-kubernetes"
+	const workload = "services/reporting-workload"
+	const account = "users/reports-k8s"
+	message := "Deployment reports declares the reports service account. Service reports selects app=reports. Runtime status is unknown."
+	facts := []Fact{
+		fact(cluster, Auth, "The Kubernetes API accepted the lab inventory bearer token over TLS."),
+		fact(cluster, Accounts, "reports service account is configured on the Reports deployment.", account),
+		fact(cluster, Services, message, workload),
+		fact(workload, Accounts, "Deployment template names the reports service account.", account),
+		fact(account, Services, "Referenced in the Reports deployment template. Runtime use is unverified.", workload),
+	}
+	var jobList struct {
+		Items []struct {
+			Metadata struct{ Name string }
+			Spec     struct {
+				Schedule    string
+				Suspend     bool
+				JobTemplate struct {
+					Spec struct {
+						Template struct {
+							Spec struct{ ServiceAccountName string }
+						}
+					}
+				}
+			}
+		}
+	}
+	// Older fixtures may not have the CronJob inventory permission.
+	if err := get(ctx, client, "https://kube:6443/apis/batch/v1/namespaces/default/cronjobs", auth, &jobList); err == nil {
+		found := false
+		for _, job := range jobList.Items {
+			if job.Metadata.Name != "reports-refresh" || job.Spec.JobTemplate.Spec.Template.Spec.ServiceAccountName != "reports" {
+				continue
+			}
+			found = true
+			jobFact := fmt.Sprintf("reports-refresh is scheduled as %s and runs as reports. Suspended: %t.", job.Spec.Schedule, job.Spec.Suspend)
+			for _, asset := range []string{cluster, workload, account} {
+				facts = append(facts, fact(asset, Jobs, jobFact, account))
+			}
+		}
+		if !found {
+			facts = append(facts, fact(cluster, Jobs, "The Kubernetes API returned no matching reports-refresh CronJob with the expected run-as identity."))
+		}
+	}
+	return result(message, true, facts...), nil
 }
 func okta(ctx context.Context) (Result, error) {
 	var members, users []struct{ ID string }
@@ -222,15 +328,22 @@ func okta(ctx context.Context) (Result, error) {
 			assigned = true
 		}
 	}
-	if !assigned {
-		return Result{"Alex has no direct assignment to Reports.", false}, nil
+	const alex = "users/alex"
+	const directory = "network/okta"
+	group := "Alex is not a member of the Reporting group within the checked directory scope."
+	if member {
+		group = "Alex belongs to the Reporting group in the Okta emulator."
 	}
-	if !member {
-		return Result{"Alex has a direct Reports assignment outside the Reporting group.", true}, nil
+	assignment := "Alex has no direct assignment to Reports."
+	if assigned {
+		assignment = "Alex has a direct Reports assignment. An assignment does not establish an active session."
 	}
-	return Result{"Alex belongs to Reporting and has a direct Reports assignment. Session activity is unknown.", true}, nil
+	return result(group+" "+assignment, assigned,
+		fact("overview", Users, group, alex),
+		fact(directory, Users, group, alex),
+		fact(alex, Users, group, directory),
+		fact(alex, Access, assignment, "services/reports")), nil
 }
-
 func rpc(ctx context.Context, id int, method string, params any) (json.RawMessage, error) {
 	msg := map[string]any{"jsonrpc": "2.0", "method": method, "params": params}
 	if id != 0 {
@@ -285,8 +398,10 @@ func cloudflare(ctx context.Context) (Result, error) {
 	}
 	for _, r := range records {
 		if r.Name == "reports.example.test" && r.Type == "CNAME" && r.Content == "nginx" {
-			return Result{"reports.example.test points to nginx in the synthetic DNS zone.", true}, nil
+			message := "reports.example.test points to nginx in the synthetic DNS zone."
+			return result(message, true, fact("network/dns", Inventory, message, "services/nginx")), nil
 		}
 	}
-	return Result{"No matching route in the synthetic zone.", false}, nil
+	message := "No matching route in the synthetic zone."
+	return result(message, false, fact("network/dns", Inventory, message)), nil
 }

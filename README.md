@@ -1,6 +1,6 @@
 # Dartex
 
-Dartex maps evidence about application access and dependencies for incident responders. In this local beta, you can trace a report from its Linux host to a PostgreSQL grant, change that grant and inspect the difference in a Git-backed wiki.
+Dartex builds an environment wiki for incident responders. Browse from an environment to a cluster, host, user, datastore, service or network control. Each page links to related assets and shows the evidence and response options at that scope.
 
 > **Beta software. Use at your own risk.** Dartex is provided as is, without warranty. To the fullest extent permitted by law, the licensor assumes no responsibility or liability for use of the software or resulting loss or damage. See the [PolyForm Internal Use License 1.0.0](LICENSE).
 
@@ -8,7 +8,7 @@ The beta runs a synthetic reporting environment on your machine, with an optiona
 
 ![Reporting environment with web routes, data flow, host assignments and connected services](docs/screenshots/environments.png)
 
-See the [environment list](docs/screenshots/environment-list.png), [impact map](docs/screenshots/console.png), [plugin controls](docs/screenshots/plugins.png), [locally saved report](docs/screenshots/report.png), [website](docs/screenshots/website.png) and [Mitigations wiki page](docs/screenshots/website-wiki.png).
+See the [environment list](docs/screenshots/environment-list.png), [impact map](docs/screenshots/console.png), [plugin controls](docs/screenshots/plugins.png), [locally saved report](docs/screenshots/report.png), [website](docs/screenshots/website.png) and [account wiki page](docs/screenshots/website-wiki.png).
 
 ## Quickstart
 
@@ -28,7 +28,7 @@ cd Dartex
 
 ### Environments and plugin controls
 
-**Environments** opens the data flow directly for one environment. To try the list view, run `./scripts/lab start preview`, reload the console and run mapping. **Website preview** serves the static website on [port 8743](http://127.0.0.1:8743). Both environments have an `edge-01` host. Each has independent evidence and wiki revisions. Run `./scripts/lab stop preview` and reload to return to a single environment. These two commands recreate the console with the new selection and keep the data volume.
+**Wiki** opens the environment library. Select **Reporting lab** and follow the links from Reports to its database role and order totals. Choose a Git revision to review the earlier state of any page. **Environments** opens the data flow directly for one environment. To try the list view, run `./scripts/lab start preview`, reload the console and run mapping. **Website preview** serves the static website on [port 8743](http://127.0.0.1:8743). Both environments have an `edge-01` host. Each has independent evidence and wiki revisions. Run `./scripts/lab stop preview` and reload to return to a single environment. These two commands recreate the console with the new selection and keep the data volume.
 
 **Plugins** keeps one row per type. Expand a row to see each instance’s environment, target, status, observation time and saved switch. The reporting lab has eight types and nine instances. Linux / SSH runs on both `app-01` and `edge-01`. The latter also runs NGINX. Preview adds a tenth instance of type NGINX.
 
@@ -45,13 +45,19 @@ cd Dartex
 
 Service names are `db`, `aws`, `kube`, `okta`, `cloudflare`, `sample`, `nginx`, `apache`, `console` and optional `preview`.
 
+## Reading the wiki
+
+- **Local configuration and evidence** shows configured authentication, users and service accounts, recent activity, trust, scheduled jobs, services, software and access. Unknown fields show missing coverage. The lab has a limited SSH inventory activity log, a Kubernetes CronJob configured in suspended mode and scoped PostgreSQL role evidence.
+- **Inherited context** shows shared identity and trust facts from the environment and any intermediate scopes. Confirm applicability and local overrides before relying on a parent policy. An Okta group on the environment page establishes directory membership. SSH access still needs evidence on the host.
+- **Related assets** takes you to the pages for linked identities, consumers, services and datastores. **Mitigation options** records the expected impact and how to verify each change. The console uses collected facts and Git revisions for actual lab state.
+
 ## Where data lives
 
 All application storage stays on local container volumes.
 
 | Volume | Contents |
 | --- | --- |
-| `dartex-data` | Embedded PocketBase at `/data/pb_data` for observations, settings, incident state and activity. Git-backed Markdown at `/data/wiki` for reporting and `/data/wiki-preview` for website preview. |
+| `dartex-data` | Embedded PocketBase at `/data/pb_data` for observations, settings, incident state and activity. Git-backed asset pages and a rendered wiki index at `/data/wiki` for reporting and `/data/wiki-preview` for website preview. |
 | `dartex-reports` | The sample application replaces `/reports/daily.txt` atomically on successful report requests. |
 | `dartex-pg` | Synthetic input rows and grants for the PostgreSQL exercise. |
 
@@ -87,6 +93,6 @@ The suite changes the synthetic grant, restarts the console, temporarily removes
 
 ## Design and license
 
-The [design](docs/Dartex-Design.md), [impact model](docs/ATTACK-MAP.md), [threat model](docs/THREAT-MODEL.md), [lab options](docs/LOCAL-LAB.md) and [acceptance plan](docs/TESTING.md) describe the broader project. See the [roadmap](docs/ROADMAP.md) for work beyond this beta, including future risk hotspots. The standalone [project website](website/) uses static HTML, CSS and JavaScript. The [lab wiki](website/wiki.html) opens on Mitigations. Its seven pages combine a curated snapshot of synthetic lab evidence with response options from the design. The website never connects to your console.
+The [design](docs/Dartex-Design.md), [impact model](docs/ATTACK-MAP.md), [threat model](docs/THREAT-MODEL.md), [lab options](docs/LOCAL-LAB.md) and [acceptance plan](docs/TESTING.md) describe the broader project. See the [roadmap](docs/ROADMAP.md) for work beyond this beta, including future risk hotspots. The standalone [project website](website/) uses static HTML, CSS and JavaScript. The [public lab wiki](https://dartex.r4dical.cloud/wiki) opens on the environment list and uses the same page renderer as the console. Run `go run ./scripts/wiki-demo` to regenerate the read-only sample from authored synthetic examples. The generator reads no local evidence.
 
 Dartex is source-available under the [PolyForm Internal Use License 1.0.0](LICENSE). The license restricts distribution. Review its terms before using or modifying the software.

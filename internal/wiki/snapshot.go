@@ -1,0 +1,168 @@
+package wiki
+
+import (
+	"dartex/internal/lab"
+	"fmt"
+	"sort"
+	"strings"
+)
+
+type Source struct {
+	ID, Plugin, Target, Status, Observed, Summary string
+	Facts                                         []lab.Fact `json:"-"`
+}
+
+type Evidence struct {
+	lab.Fact
+	Source string
+}
+
+type Snapshot struct {
+	Environment lab.Environment
+	Published   string
+	Sections    []Section
+	Fields      []Field
+	Pages       map[string]Page
+	Sources     map[string]Source
+}
+
+// Each registered instance has an explicit set of synthetic assets it can
+// describe. A collector cannot create unrelated pages or cross environments.
+var assetScope = map[string]string{
+	"linux":         "hosts/app-01 users/app-inventory services/reports",
+	"linux-edge":    "hosts/edge-01 users/edge-inventory",
+	"postgresql":    "datastores/orders users/report-reader users/report-auditor",
+	"nginx":         "services/nginx",
+	"apache":        "services/apache",
+	"aws":           "network/aws",
+	"kubernetes":    "clusters/reporting-kubernetes services/reporting-workload users/reports-k8s",
+	"cloudflare":    "network/dns",
+	"okta":          "overview network/okta users/alex",
+	"preview-nginx": "services/website",
+}
+
+func Build(env lab.Environment, published string, sources []Source) Snapshot {
+	snapshot := Snapshot{env, published, Sections, Fields, Catalog(env), make(map[string]Source)}
+	for _, source := range sources {
+		snapshot.Sources[source.ID] = source
+		for _, value := range source.Facts {
+			p, ok := snapshot.Pages[value.Asset]
+			if !ok || !allowedAsset(source.ID, value.Asset) {
+				continue
+			}
+			if _, ok := snapshot.Pages[value.Link]; !ok {
+				value.Link = ""
+			}
+			p.Facts = append(p.Facts, Evidence{value, source.ID})
+			snapshot.Pages[value.Asset] = p
+		}
+	}
+	return snapshot
+}
+
+func allowedAsset(source, asset string) bool {
+	for _, allowed := range strings.Fields(assetScope[source]) {
+		if allowed == asset {
+			return true
+		}
+	}
+	return false
+}
+
+func (s Snapshot) SourceIDs() []string {
+	ids := make([]string, 0, len(s.Sources))
+	for id := range s.Sources {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+func (s Snapshot) PageIDs() []string {
+	ids := make([]string, 0, len(s.Pages))
+	for id := range s.Pages {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+var inheritable = map[lab.Field]bool{lab.Auth: true, lab.Users: true, lab.Accounts: true, lab.Trust: true}
+
+func (s Snapshot) Markdown(id string) string {
+	p := s.Pages[id]
+	var out strings.Builder
+	fmt.Fprintf(&out, "# %s\n\n%s\n", p.Title, p.Purpose)
+	if p.Parent != "" {
+		fmt.Fprintf(&out, "\nParent scope: [%s](%s)\n", s.Pages[p.Parent].Title, markdownLink(id, p.Parent))
+	}
+	for _, section := range s.Sections {
+		if id != "overview" {
+			break
+		}
+		fmt.Fprintf(&out, "\n## %s\n\n", section.Title)
+		for _, target := range s.PageIDs() {
+			if strings.HasPrefix(target, section.ID+"/") {
+				fmt.Fprintf(&out, "- [%s](%s)\n", s.Pages[target].Title, markdownLink(id, target))
+			}
+		}
+	}
+	for _, section := range s.Fields {
+		fmt.Fprintf(&out, "\n## %s\n\n", section.Title)
+		found := false
+		for _, evidence := range p.Facts {
+			if evidence.Field != section.ID {
+				continue
+			}
+			found = true
+			s.writeEvidence(&out, id, evidence)
+		}
+		if !found {
+			out.WriteString("No local evidence collected.\n")
+		}
+	}
+	if p.Parent != "" {
+		out.WriteString("\n## Inherited context\n\nParent configuration applies at its own scope. Confirm any effective access on this asset separately.\n")
+		for parent := p.Parent; parent != ""; parent = s.Pages[parent].Parent {
+			fmt.Fprintf(&out, "\n### [%s](%s)\n\n", s.Pages[parent].Title, markdownLink(id, parent))
+			for _, fact := range s.Pages[parent].Facts {
+				if inheritable[fact.Field] {
+					s.writeEvidence(&out, id, fact)
+				}
+			}
+		}
+	}
+	out.WriteString("\n## Related assets\n\n")
+	for _, link := range p.Links {
+		fmt.Fprintf(&out, "- %s [%s](%s)\n", link.Label, s.Pages[link.Target].Title, markdownLink(id, link.Target))
+	}
+	for _, child := range s.PageIDs() {
+		if s.Pages[child].Parent == id && id != "overview" {
+			fmt.Fprintf(&out, "- Contains [%s](%s)\n", s.Pages[child].Title, markdownLink(id, child))
+		}
+	}
+	out.WriteString("\n## Mitigation options\n\n")
+	for _, m := range p.Mitigations {
+		fmt.Fprintf(&out, "### %s\n\nImpact: %s\n\nVerification: %s\n\n", m.Action, m.Impact, m.Verify)
+	}
+	return out.String()
+}
+
+func (s Snapshot) writeEvidence(out *strings.Builder, id string, entry Evidence) {
+	source := s.Sources[entry.Source]
+	fmt.Fprintf(out, "- %s [%s · %s · %s]", entry.Text, source.Plugin, source.Status, source.Observed)
+	if entry.Link != "" {
+		fmt.Fprintf(out, " [%s](%s)", s.Pages[entry.Link].Title, markdownLink(id, entry.Link))
+	}
+	out.WriteByte('\n')
+}
+
+func markdownLink(from, to string) string {
+	if to == "overview" {
+		return "../index.md"
+	}
+	if from == "overview" {
+		return to + ".md"
+	}
+	return "../" + to + ".md"
+}

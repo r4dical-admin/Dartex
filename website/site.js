@@ -1,5 +1,5 @@
 // Keep previously shared demo and setup bookmarks useful.
-if (location.hash === '#demo') location.replace('wiki.html#mitigations')
+if (location.hash === '#demo') location.replace('wiki.html')
 if (location.hash === '#sources') location.replace('#modules')
 
 // Project an interwoven lattice of points onto the hero.

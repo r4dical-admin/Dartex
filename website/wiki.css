@@ -1,45 +1,13 @@
 html{scroll-behavior:auto}
-.wiki{min-height:100vh;display:flex;flex-direction:column;background:#f5f8f7;color:#112922}
+.wiki{min-height:100vh;display:flex;flex-direction:column;background:#f4f8f6;color:#152c26}
 .wiki header{position:static;background:#071719;color:white}
 .wiki header .wrap{height:74px}
 .return{font-size:.94rem;color:var(--mint);text-align:right}
-.reader{display:grid;grid-template-columns:minmax(185px,23%) 1fr;gap:7%;padding:60px 0 92px;align-items:start;flex:1}
-.reader aside{position:sticky;top:30px}
-.reader .eyebrow{color:#00644d;letter-spacing:.085em}
-.reader aside h2{font-size:1.5rem;margin:10px 0 24px;letter-spacing:-.025em}
-.reader nav{display:grid;gap:4px}
-.reader nav a{padding:11px 14px;border-radius:6px;font-weight:480;color:#48615b;font-size:1rem}
-.reader nav a[aria-current=page]{background:#d9efe6;color:#00543f;font-weight:620}
-.reader nav a:hover{color:#004937;background:#e2f1eb}
-.pages{max-width:790px;min-width:0;overflow-wrap:anywhere}
-.meta{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 16px;font-size:.88rem;color:#526b64;padding-bottom:18px;border-bottom:1px solid #d0ddd8}
-.meta strong{font-weight:570;color:#1b463b}
-.meta span span{color:#8aa69b;margin:0 8px}
-.pages article{scroll-margin-top:200px}
-.pages h1{font-size:clamp(2.2rem,4.3vw,3.6rem);margin:32px 0 22px;letter-spacing:-.045em;outline:none}
-.pages h2{font-size:1.42rem;line-height:1.25;letter-spacing:-.025em;margin:35px 0 11px;font-weight:610}
-.pages p,.pages dl,.pages ol{font-size:1.04rem;color:#344c46;line-height:1.65}
-.pages p+p{margin-top:22px}
-.pages .lead{font-size:clamp(1.12rem,1.5vw,1.24rem);color:#28463f;line-height:1.6}
-.pages a{text-decoration:underline;text-underline-offset:.18em;text-decoration-color:#80ac9f;color:#00664e;font-weight:540}
-.pages a:hover{color:#002e24}
-.pages ol{padding-left:24px}
-.pages li{padding-left:8px;margin-bottom:9px}
-.pages dl{margin:18px 0 28px;border-bottom:1px solid #cfddd7}
-.pages dt{border-top:1px solid #cfddd7;font-weight:640;color:#113d32;padding-top:18px}
-.pages dd{margin:4px 0 18px}
-.pages code{background:#e5eeea;color:#185246;padding:2px 5px;border-radius:4px;font: .92em ui-monospace,monospace}
-.pages .note{background:#e5f1eb;border-left:3px solid #389879;padding:16px 18px;font-size:.96rem}
+.wiki-content{flex:1;padding:clamp(26px,4vw,60px) 0 80px}
+.wiki-content .dw-root>p{margin-top:14px;color:#4a635d}
+.wiki-content .dw-nav,.wiki-content .dw-crumbs{display:block}
+.wiki-content .dw-crumbs span{margin-inline:6px}
+.wiki-content .dw-nav a,.wiki-content .dw-page h2,.wiki-content .dw-page h3{letter-spacing:normal}
 .wiki footer{background:#071719;color:#c5d9d5;font-size:.92rem;padding:26px 0}
 .wiki footer .row{margin-bottom:0}
-@media(max-width:740px){
- .reader{grid-template-columns:1fr;gap:26px;padding:28px 0 58px}
- .reader aside{position:static}
- .reader aside h2{margin:7px 0 14px}
- .reader nav{display:flex;flex-wrap:wrap;gap:4px}
- .reader nav a{font-size:.88rem;padding:8px}
- .meta{font-size:.82rem}
- .pages h1{margin-top:22px}
- .return{font-size:.86rem;max-width:44%}
- .pages article{scroll-margin-top:450px}
-}
+@media(max-width:740px){.return{font-size:.86rem;max-width:44%}}

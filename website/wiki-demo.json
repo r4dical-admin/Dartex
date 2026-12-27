@@ -1,0 +1,1017 @@
+{
+  "Environments": [
+    {
+      "ID": "lab",
+      "Name": "Reporting lab",
+      "Description": "Order reports, web routes and shared services"
+    },
+    {
+      "ID": "preview",
+      "Name": "Website preview",
+      "Description": "Static website served by an independent NGINX container"
+    }
+  ],
+  "Snapshots": {
+    "lab": {
+      "Environment": {
+        "ID": "lab",
+        "Name": "Reporting lab",
+        "Description": "Order reports, web routes and shared services"
+      },
+      "Published": "",
+      "Sections": [
+        {
+          "ID": "clusters",
+          "Title": "Clusters"
+        },
+        {
+          "ID": "hosts",
+          "Title": "Hosts"
+        },
+        {
+          "ID": "users",
+          "Title": "Users"
+        },
+        {
+          "ID": "datastores",
+          "Title": "Datastores"
+        },
+        {
+          "ID": "services",
+          "Title": "Services and systems"
+        },
+        {
+          "ID": "network",
+          "Title": "Network and environment services"
+        }
+      ],
+      "Fields": [
+        {
+          "ID": "auth",
+          "Title": "Configured authentication"
+        },
+        {
+          "ID": "users",
+          "Title": "Configured users and groups"
+        },
+        {
+          "ID": "logs",
+          "Title": "Accounts seen in logs · last 30 days"
+        },
+        {
+          "ID": "accounts",
+          "Title": "Configured service accounts"
+        },
+        {
+          "ID": "trust",
+          "Title": "Trusted SSH keys and other credentials"
+        },
+        {
+          "ID": "jobs",
+          "Title": "Scheduled jobs and run-as identities"
+        },
+        {
+          "ID": "services",
+          "Title": "Running services and declared workloads"
+        },
+        {
+          "ID": "software",
+          "Title": "Non-default software"
+        },
+        {
+          "ID": "access",
+          "Title": "Service accounts and resources it can access"
+        },
+        {
+          "ID": "inventory",
+          "Title": "Other inventory"
+        }
+      ],
+      "Pages": {
+        "clusters/reporting-kubernetes": {
+          "ID": "clusters/reporting-kubernetes",
+          "Title": "Reporting Kubernetes",
+          "Purpose": "Stores the reporting workload definition. The lab runs only its control plane.",
+          "Parent": "overview",
+          "Links": null,
+          "Mitigations": [
+            {
+              "Action": "Limit a compromised Kubernetes identity at its namespace.",
+              "Impact": "A change to shared bindings can interrupt controllers and scheduled workloads.",
+              "Verify": "Review the affected bindings and verify healthy API and workload access."
+            }
+          ],
+          "Facts": [
+            {
+              "Asset": "clusters/reporting-kubernetes",
+              "Text": "The Kubernetes API uses lab bearer tokens over TLS.",
+              "Link": "",
+              "Field": "auth",
+              "Source": "kubernetes"
+            },
+            {
+              "Asset": "clusters/reporting-kubernetes",
+              "Text": "The reports Deployment declares a service account.",
+              "Link": "users/reports-k8s",
+              "Field": "accounts",
+              "Source": "kubernetes"
+            },
+            {
+              "Asset": "clusters/reporting-kubernetes",
+              "Text": "The suspended reports-refresh CronJob is scheduled for 05:00 UTC and runs as reports.",
+              "Link": "users/reports-k8s",
+              "Field": "jobs",
+              "Source": "kubernetes"
+            }
+          ]
+        },
+        "datastores/local-reports": {
+          "ID": "datastores/local-reports",
+          "Title": "Local report volume",
+          "Purpose": "Holds the most recent saved report on the app host.",
+          "Parent": "hosts/app-01",
+          "Links": [
+            {
+              "Target": "services/reports",
+              "Label": "Written by"
+            }
+          ],
+          "Mitigations": [
+            {
+              "Action": "Restrict read access to existing report files.",
+              "Impact": "Existing report files can remain readable after database containment.",
+              "Verify": "Verify file access and ensure the authorized process can still refresh reports."
+            }
+          ],
+          "Facts": null
+        },
+        "datastores/orders": {
+          "ID": "datastores/orders",
+          "Title": "orders PostgreSQL",
+          "Purpose": "Stores the daily_totals table used by Reports.",
+          "Parent": "overview",
+          "Links": [
+            {
+              "Target": "hosts/db-01",
+              "Label": "Hosted by"
+            },
+            {
+              "Target": "services/reports",
+              "Label": "Used by"
+            }
+          ],
+          "Mitigations": [
+            {
+              "Action": "Narrow the read grant.",
+              "Impact": "Both routes rely on Reports reading daily_totals.",
+              "Verify": "Confirm database access and both report routes independently."
+            }
+          ],
+          "Facts": [
+            {
+              "Asset": "datastores/orders",
+              "Text": "The inventory connection uses PostgreSQL password authentication.",
+              "Link": "",
+              "Field": "auth",
+              "Source": "postgresql"
+            },
+            {
+              "Asset": "datastores/orders",
+              "Text": "report-reader and report-auditor are configured.",
+              "Link": "",
+              "Field": "users",
+              "Source": "postgresql"
+            },
+            {
+              "Asset": "datastores/orders",
+              "Text": "Reports connects as report-reader.",
+              "Link": "users/report-reader",
+              "Field": "accounts",
+              "Source": "postgresql"
+            },
+            {
+              "Asset": "datastores/orders",
+              "Text": "report-reader can read daily_totals.",
+              "Link": "users/report-reader",
+              "Field": "access",
+              "Source": "postgresql"
+            }
+          ]
+        },
+        "hosts/app-01": {
+          "ID": "hosts/app-01",
+          "Title": "app-01",
+          "Purpose": "Runs the Reports application and saves its output locally.",
+          "Parent": "overview",
+          "Links": null,
+          "Mitigations": [
+            {
+              "Action": "Isolate the application host.",
+              "Impact": "Both web routes depend on this host. Reports will stop refreshing.",
+              "Verify": "Verify isolation, restore from an approved image, then test both routes."
+            }
+          ],
+          "Facts": [
+            {
+              "Asset": "hosts/app-01",
+              "Text": "SSH public-key authentication is configured for the inventory command.",
+              "Link": "",
+              "Field": "auth",
+              "Source": "linux"
+            },
+            {
+              "Asset": "hosts/app-01",
+              "Text": "inventory is the local account allowed to run this SSH command.",
+              "Link": "users/app-inventory",
+              "Field": "users",
+              "Source": "linux"
+            },
+            {
+              "Asset": "hosts/app-01",
+              "Text": "inventory appeared in the authorized inventory command activity log. This sample only covers that account and command.",
+              "Link": "users/app-inventory",
+              "Field": "logs",
+              "Source": "linux"
+            },
+            {
+              "Asset": "hosts/app-01",
+              "Text": "One inventory public key is allowed for the restricted command. The public demo omits the fingerprint.",
+              "Link": "",
+              "Field": "trust",
+              "Source": "linux"
+            },
+            {
+              "Asset": "hosts/app-01",
+              "Text": "The Reports application runs on this host.",
+              "Link": "services/reports",
+              "Field": "services",
+              "Source": "linux"
+            },
+            {
+              "Asset": "hosts/app-01",
+              "Text": "Dartex Reports is installed.",
+              "Link": "services/reports",
+              "Field": "software",
+              "Source": "linux"
+            },
+            {
+              "Asset": "hosts/app-01",
+              "Text": "The application connects to orders as report-reader.",
+              "Link": "users/report-reader",
+              "Field": "access",
+              "Source": "linux"
+            }
+          ]
+        },
+        "hosts/db-01": {
+          "ID": "hosts/db-01",
+          "Title": "db-01",
+          "Purpose": "Hosts the orders PostgreSQL service.",
+          "Parent": "overview",
+          "Links": [
+            {
+              "Target": "datastores/orders",
+              "Label": "Hosts"
+            }
+          ],
+          "Mitigations": [
+            {
+              "Action": "Restrict access from the affected client to PostgreSQL.",
+              "Impact": "Clients within scope lose access, including Reports if its client is included.",
+              "Verify": "Verify the client is blocked and test authorized database consumers."
+            }
+          ],
+          "Facts": null
+        },
+        "hosts/edge-01": {
+          "ID": "hosts/edge-01",
+          "Title": "edge-01",
+          "Purpose": "Serves the primary reporting route through NGINX.",
+          "Parent": "overview",
+          "Links": [
+            {
+              "Target": "services/nginx",
+              "Label": "Runs"
+            }
+          ],
+          "Mitigations": [
+            {
+              "Action": "Take NGINX out of rotation.",
+              "Impact": "The Apache route can continue if the app and database are healthy.",
+              "Verify": "Validate Apache first, then confirm traffic is off NGINX."
+            }
+          ],
+          "Facts": [
+            {
+              "Asset": "hosts/edge-01",
+              "Text": "SSH public-key authentication is configured for inventory.",
+              "Link": "",
+              "Field": "auth",
+              "Source": "linux-edge"
+            },
+            {
+              "Asset": "hosts/edge-01",
+              "Text": "One restricted inventory account is configured.",
+              "Link": "users/edge-inventory",
+              "Field": "users",
+              "Source": "linux-edge"
+            },
+            {
+              "Asset": "hosts/edge-01",
+              "Text": "inventory appeared in the restricted host inventory command log.",
+              "Link": "users/edge-inventory",
+              "Field": "logs",
+              "Source": "linux-edge"
+            }
+          ]
+        },
+        "hosts/edge-02": {
+          "ID": "hosts/edge-02",
+          "Title": "edge-02",
+          "Purpose": "Runs the alternate reporting route through Apache.",
+          "Parent": "overview",
+          "Links": [
+            {
+              "Target": "services/apache",
+              "Label": "Runs"
+            }
+          ],
+          "Mitigations": [
+            {
+              "Action": "Take Apache out of rotation.",
+              "Impact": "The alternate route is lost. The primary NGINX route is separate.",
+              "Verify": "Confirm the NGINX route still returns a fresh report."
+            }
+          ],
+          "Facts": null
+        },
+        "hosts/kube-01": {
+          "ID": "hosts/kube-01",
+          "Title": "kube-01",
+          "Purpose": "Runs the API server and its backing etcd for the lab cluster.",
+          "Parent": "clusters/reporting-kubernetes",
+          "Links": null,
+          "Mitigations": [
+            {
+              "Action": "Restrict access to the affected control-plane host.",
+              "Impact": "This single control plane has no failover. Kubernetes API checks may stop.",
+              "Verify": "Confirm the cluster API is healthy and its approved identities can still connect."
+            }
+          ],
+          "Facts": null
+        },
+        "network/aws": {
+          "ID": "network/aws",
+          "Title": "AWS Emulator",
+          "Purpose": "Supplies read-only inventory. It is outside the reporting request path.",
+          "Parent": "overview",
+          "Links": null,
+          "Mitigations": [
+            {
+              "Action": "Pause inventory collection.",
+              "Impact": "AWS inventory evidence ages. Report generation uses local storage.",
+              "Verify": "Verify report generation and restore inventory collection when ready."
+            }
+          ],
+          "Facts": [
+            {
+              "Asset": "network/aws",
+              "Text": "The read-only list returned no buckets.",
+              "Link": "",
+              "Field": "inventory",
+              "Source": "aws"
+            }
+          ]
+        },
+        "network/dns": {
+          "ID": "network/dns",
+          "Title": "Cloudflare DNS fixture",
+          "Purpose": "Publishes the reporting name used by the synthetic environment.",
+          "Parent": "overview",
+          "Links": [
+            {
+              "Target": "services/nginx",
+              "Label": "Routes to"
+            }
+          ],
+          "Mitigations": [
+            {
+              "Action": "Withdraw an affected DNS route.",
+              "Impact": "Resolvers may continue to serve cached answers.",
+              "Verify": "Confirm the authoritative and client-side answers after the applicable TTL."
+            }
+          ],
+          "Facts": [
+            {
+              "Asset": "network/dns",
+              "Text": "reports.example.test points to NGINX in the test DNS zone.",
+              "Link": "services/nginx",
+              "Field": "inventory",
+              "Source": "cloudflare"
+            }
+          ]
+        },
+        "network/okta": {
+          "ID": "network/okta",
+          "Title": "Okta emulator",
+          "Purpose": "Supplies Reporting group membership and Reports application assignments.",
+          "Parent": "overview",
+          "Links": [
+            {
+              "Target": "users/alex",
+              "Label": "Manages"
+            }
+          ],
+          "Mitigations": [
+            {
+              "Action": "Remove an affected directory assignment.",
+              "Impact": "Users within scope lose the assignment. Database role changes are handled independently.",
+              "Verify": "Confirm the directory state and check active sessions separately."
+            }
+          ],
+          "Facts": [
+            {
+              "Asset": "network/okta",
+              "Text": "Reporting membership and Reports assignment are checked separately.",
+              "Link": "users/alex",
+              "Field": "users",
+              "Source": "okta"
+            }
+          ]
+        },
+        "overview": {
+          "ID": "overview",
+          "Title": "Reporting lab",
+          "Purpose": "Order reports, web routes and shared services",
+          "Parent": "",
+          "Links": null,
+          "Mitigations": [
+            {
+              "Action": "Contain an affected asset within its environment.",
+              "Impact": "Check cross-environment dependencies before changing a shared control.",
+              "Verify": "Confirm access was removed at the intended scope and test critical services."
+            }
+          ],
+          "Facts": [
+            {
+              "Asset": "overview",
+              "Text": "The Reporting group contains Alex in the lab directory.",
+              "Link": "users/alex",
+              "Field": "users",
+              "Source": "okta"
+            }
+          ]
+        },
+        "services/apache": {
+          "ID": "services/apache",
+          "Title": "Apache",
+          "Purpose": "Proxies the alternate route to Reports.",
+          "Parent": "hosts/edge-02",
+          "Links": [
+            {
+              "Target": "hosts/edge-02",
+              "Label": "Runs on"
+            },
+            {
+              "Target": "services/reports",
+              "Label": "Proxies to"
+            }
+          ],
+          "Mitigations": [
+            {
+              "Action": "Disable the affected route.",
+              "Impact": "The alternate reporting URL stops working.",
+              "Verify": "Confirm the primary route still works."
+            }
+          ],
+          "Facts": [
+            {
+              "Asset": "services/apache",
+              "Text": "The alternate route forwards to Reports.",
+              "Link": "services/reports",
+              "Field": "services",
+              "Source": "apache"
+            }
+          ]
+        },
+        "services/nginx": {
+          "ID": "services/nginx",
+          "Title": "NGINX",
+          "Purpose": "Proxies the primary route to Reports.",
+          "Parent": "hosts/edge-01",
+          "Links": [
+            {
+              "Target": "hosts/edge-01",
+              "Label": "Runs on"
+            },
+            {
+              "Target": "services/reports",
+              "Label": "Proxies to"
+            },
+            {
+              "Target": "network/dns",
+              "Label": "DNS route"
+            }
+          ],
+          "Mitigations": [
+            {
+              "Action": "Disable the affected route.",
+              "Impact": "The primary reporting URL stops working.",
+              "Verify": "Verify clients can reach the approved alternate route."
+            }
+          ],
+          "Facts": [
+            {
+              "Asset": "services/nginx",
+              "Text": "The primary route forwards to Reports.",
+              "Link": "services/reports",
+              "Field": "services",
+              "Source": "nginx"
+            }
+          ]
+        },
+        "services/reporting-workload": {
+          "ID": "services/reporting-workload",
+          "Title": "Reports (Kubernetes declaration)",
+          "Purpose": "Declares a Deployment and Service for Reports. The lab’s live app runs outside the cluster.",
+          "Parent": "clusters/reporting-kubernetes",
+          "Links": [
+            {
+              "Target": "services/reports",
+              "Label": "Corresponds to"
+            },
+            {
+              "Target": "users/reports-k8s",
+              "Label": "Declares identity"
+            }
+          ],
+          "Mitigations": [
+            {
+              "Action": "Pause the affected workload or job.",
+              "Impact": "Scheduled or deployed work at that scope stops. The separate lab app has its own runtime.",
+              "Verify": "Check the deployment and job configuration before restoring it."
+            }
+          ],
+          "Facts": [
+            {
+              "Asset": "services/reporting-workload",
+              "Text": "The reports-refresh template runs as the reports service account.",
+              "Link": "users/reports-k8s",
+              "Field": "jobs",
+              "Source": "kubernetes"
+            },
+            {
+              "Asset": "services/reporting-workload",
+              "Text": "A Deployment and Service are declared. The lab has no scheduled pod.",
+              "Link": "",
+              "Field": "services",
+              "Source": "kubernetes"
+            }
+          ]
+        },
+        "services/reports": {
+          "ID": "services/reports",
+          "Title": "Reports",
+          "Purpose": "Reads daily order totals and writes a new report to the local volume.",
+          "Parent": "hosts/app-01",
+          "Links": [
+            {
+              "Target": "datastores/orders",
+              "Label": "Reads from"
+            },
+            {
+              "Target": "datastores/local-reports",
+              "Label": "Writes to"
+            },
+            {
+              "Target": "users/report-reader",
+              "Label": "Connects as"
+            },
+            {
+              "Target": "services/nginx",
+              "Label": "Reached through"
+            },
+            {
+              "Target": "services/apache",
+              "Label": "Reached through"
+            },
+            {
+              "Target": "services/reporting-workload",
+              "Label": "Declared separately as"
+            },
+            {
+              "Target": "users/alex",
+              "Label": "Directory assignment"
+            }
+          ],
+          "Mitigations": [
+            {
+              "Action": "Pause report generation.",
+              "Impact": "Both entry routes stop producing fresh reports.",
+              "Verify": "Record the last good report and test generation before resuming."
+            }
+          ],
+          "Facts": [
+            {
+              "Asset": "services/reports",
+              "Text": "Reports uses the configured report-reader database role.",
+              "Link": "users/report-reader",
+              "Field": "accounts",
+              "Source": "linux"
+            }
+          ]
+        },
+        "users/alex": {
+          "ID": "users/alex",
+          "Title": "Alex",
+          "Purpose": "Reporting user in the lab directory.",
+          "Parent": "overview",
+          "Links": [
+            {
+              "Target": "services/reports",
+              "Label": "Assigned application"
+            },
+            {
+              "Target": "network/okta",
+              "Label": "Managed by"
+            }
+          ],
+          "Mitigations": [
+            {
+              "Action": "Suspend the user's Reports assignment.",
+              "Impact": "Alex can lose access to Reports. The application uses a separate PostgreSQL role.",
+              "Verify": "Verify the assignment and any active sessions in the directory."
+            }
+          ],
+          "Facts": [
+            {
+              "Asset": "users/alex",
+              "Text": "Alex has a Reports assignment. Session activity is unverified.",
+              "Link": "services/reports",
+              "Field": "access",
+              "Source": "okta"
+            }
+          ]
+        },
+        "users/app-inventory": {
+          "ID": "users/app-inventory",
+          "Title": "inventory on app-01",
+          "Purpose": "Local SSH identity used for the read-only app metadata check.",
+          "Parent": "hosts/app-01",
+          "Links": null,
+          "Mitigations": [
+            {
+              "Action": "Remove the affected inventory SSH key.",
+              "Impact": "SSH evidence collection for app-01 stops until a replacement is approved.",
+              "Verify": "Test the replacement key and confirm the removed fingerprint cannot authenticate."
+            }
+          ],
+          "Facts": [
+            {
+              "Asset": "users/app-inventory",
+              "Text": "Public key for the authorized inventory command.",
+              "Link": "hosts/app-01",
+              "Field": "auth",
+              "Source": "linux"
+            },
+            {
+              "Asset": "users/app-inventory",
+              "Text": "inventory appeared in the command activity log for app-01.",
+              "Link": "hosts/app-01",
+              "Field": "logs",
+              "Source": "linux"
+            }
+          ]
+        },
+        "users/edge-inventory": {
+          "ID": "users/edge-inventory",
+          "Title": "inventory on edge-01",
+          "Purpose": "Local SSH identity used for the proxy host check.",
+          "Parent": "hosts/edge-01",
+          "Links": null,
+          "Mitigations": [
+            {
+              "Action": "Remove the affected inventory SSH key.",
+              "Impact": "The Linux check for edge-01 loses access. The HTTP proxy check can continue.",
+              "Verify": "Verify the new pinned SSH check and the NGINX route."
+            }
+          ],
+          "Facts": null
+        },
+        "users/report-auditor": {
+          "ID": "users/report-auditor",
+          "Title": "report-auditor",
+          "Purpose": "Control role for the lab's database grant check.",
+          "Parent": "datastores/orders",
+          "Links": null,
+          "Mitigations": [
+            {
+              "Action": "Remove a newly introduced grant.",
+              "Impact": "Confirm the role’s actual consumers before changing permissions.",
+              "Verify": "Verify access to the affected table with a read-only catalog check."
+            }
+          ],
+          "Facts": [
+            {
+              "Asset": "users/report-auditor",
+              "Text": "The control role has no SELECT grant on daily_totals.",
+              "Link": "datastores/orders",
+              "Field": "access",
+              "Source": "postgresql"
+            }
+          ]
+        },
+        "users/report-reader": {
+          "ID": "users/report-reader",
+          "Title": "report-reader",
+          "Purpose": "Database login used by Reports to read daily totals.",
+          "Parent": "datastores/orders",
+          "Links": [
+            {
+              "Target": "services/reports",
+              "Label": "Used by"
+            }
+          ],
+          "Mitigations": [
+            {
+              "Action": "Prevent new logins for the role.",
+              "Impact": "Existing sessions stay open. Reports will fail when it next connects.",
+              "Verify": "Check active sessions and verify a new connection is refused."
+            },
+            {
+              "Action": "End a confirmed session.",
+              "Impact": "Its current work stops. Reports can reconnect if login remains enabled.",
+              "Verify": "Confirm session identity and verify the session ended."
+            },
+            {
+              "Action": "Withdraw the daily_totals read grant.",
+              "Impact": "Both routes return HTTP 403. Previously saved reports can remain on disk.",
+              "Verify": "Check the grant and both routes. After approved restoration, confirm a fresh local report."
+            }
+          ],
+          "Facts": [
+            {
+              "Asset": "users/report-reader",
+              "Text": "The PostgreSQL role can log in.",
+              "Link": "",
+              "Field": "auth",
+              "Source": "postgresql"
+            },
+            {
+              "Asset": "users/report-reader",
+              "Text": "SELECT on daily_totals is granted. Session evidence is unavailable.",
+              "Link": "datastores/orders",
+              "Field": "access",
+              "Source": "postgresql"
+            }
+          ]
+        },
+        "users/reports-k8s": {
+          "ID": "users/reports-k8s",
+          "Title": "reports (Kubernetes)",
+          "Purpose": "Service account declared by the Reporting Kubernetes workload.",
+          "Parent": "clusters/reporting-kubernetes",
+          "Links": [
+            {
+              "Target": "services/reporting-workload",
+              "Label": "Declared by"
+            }
+          ],
+          "Mitigations": [
+            {
+              "Action": "Restrict a binding for the service account.",
+              "Impact": "Workloads and scheduled jobs using it could lose access.",
+              "Verify": "Review the service account’s bindings and confirm required workload operations still work."
+            }
+          ],
+          "Facts": null
+        }
+      },
+      "Sources": {
+        "apache": {
+          "ID": "apache",
+          "Plugin": "Apache",
+          "Target": "edge-02",
+          "Status": "Synthetic example",
+          "Observed": "",
+          "Summary": ""
+        },
+        "aws": {
+          "ID": "aws",
+          "Plugin": "AWS Emulator",
+          "Target": "S3",
+          "Status": "Synthetic example",
+          "Observed": "",
+          "Summary": ""
+        },
+        "cloudflare": {
+          "ID": "cloudflare",
+          "Plugin": "Cloudflare MCP",
+          "Target": "example.test",
+          "Status": "Synthetic example",
+          "Observed": "",
+          "Summary": ""
+        },
+        "kubernetes": {
+          "ID": "kubernetes",
+          "Plugin": "Kubernetes",
+          "Target": "Reporting Kubernetes",
+          "Status": "Synthetic example",
+          "Observed": "",
+          "Summary": ""
+        },
+        "linux": {
+          "ID": "linux",
+          "Plugin": "Linux / SSH",
+          "Target": "app-01",
+          "Status": "Synthetic example",
+          "Observed": "",
+          "Summary": ""
+        },
+        "linux-edge": {
+          "ID": "linux-edge",
+          "Plugin": "Linux / SSH",
+          "Target": "edge-01",
+          "Status": "Synthetic example",
+          "Observed": "",
+          "Summary": ""
+        },
+        "nginx": {
+          "ID": "nginx",
+          "Plugin": "NGINX",
+          "Target": "edge-01",
+          "Status": "Synthetic example",
+          "Observed": "",
+          "Summary": ""
+        },
+        "okta": {
+          "ID": "okta",
+          "Plugin": "Okta",
+          "Target": "Reporting directory",
+          "Status": "Synthetic example",
+          "Observed": "",
+          "Summary": ""
+        },
+        "postgresql": {
+          "ID": "postgresql",
+          "Plugin": "PostgreSQL",
+          "Target": "orders",
+          "Status": "Synthetic example",
+          "Observed": "",
+          "Summary": ""
+        }
+      }
+    },
+    "preview": {
+      "Environment": {
+        "ID": "preview",
+        "Name": "Website preview",
+        "Description": "Static website served by an independent NGINX container"
+      },
+      "Published": "",
+      "Sections": [
+        {
+          "ID": "clusters",
+          "Title": "Clusters"
+        },
+        {
+          "ID": "hosts",
+          "Title": "Hosts"
+        },
+        {
+          "ID": "users",
+          "Title": "Users"
+        },
+        {
+          "ID": "datastores",
+          "Title": "Datastores"
+        },
+        {
+          "ID": "services",
+          "Title": "Services and systems"
+        },
+        {
+          "ID": "network",
+          "Title": "Network and environment services"
+        }
+      ],
+      "Fields": [
+        {
+          "ID": "auth",
+          "Title": "Configured authentication"
+        },
+        {
+          "ID": "users",
+          "Title": "Configured users and groups"
+        },
+        {
+          "ID": "logs",
+          "Title": "Accounts seen in logs · last 30 days"
+        },
+        {
+          "ID": "accounts",
+          "Title": "Configured service accounts"
+        },
+        {
+          "ID": "trust",
+          "Title": "Trusted SSH keys and other credentials"
+        },
+        {
+          "ID": "jobs",
+          "Title": "Scheduled jobs and run-as identities"
+        },
+        {
+          "ID": "services",
+          "Title": "Running services and declared workloads"
+        },
+        {
+          "ID": "software",
+          "Title": "Non-default software"
+        },
+        {
+          "ID": "access",
+          "Title": "Service accounts and resources it can access"
+        },
+        {
+          "ID": "inventory",
+          "Title": "Other inventory"
+        }
+      ],
+      "Pages": {
+        "hosts/edge-01": {
+          "ID": "hosts/edge-01",
+          "Title": "edge-01",
+          "Purpose": "Serves the static project site in this environment.",
+          "Parent": "overview",
+          "Links": [
+            {
+              "Target": "services/website",
+              "Label": "Serves"
+            }
+          ],
+          "Mitigations": [
+            {
+              "Action": "Take this proxy out of service.",
+              "Impact": "The preview URL becomes unavailable.",
+              "Verify": "Restore the approved proxy configuration and confirm the website responds."
+            }
+          ],
+          "Facts": null
+        },
+        "overview": {
+          "ID": "overview",
+          "Title": "Website preview",
+          "Purpose": "Static website served by an independent NGINX container",
+          "Parent": "",
+          "Links": null,
+          "Mitigations": [
+            {
+              "Action": "Contain an affected asset within its environment.",
+              "Impact": "Check cross-environment dependencies before changing a shared control.",
+              "Verify": "Confirm access was removed at the intended scope and test critical services."
+            }
+          ],
+          "Facts": null
+        },
+        "services/website": {
+          "ID": "services/website",
+          "Title": "Static website",
+          "Purpose": "Publishes the preview copy of Dartex.",
+          "Parent": "overview",
+          "Links": [
+            {
+              "Target": "hosts/edge-01",
+              "Label": "Hosted by"
+            }
+          ],
+          "Mitigations": [
+            {
+              "Action": "Replace the served files with a known-good revision.",
+              "Impact": "The preview will show that revision until the fix is deployed.",
+              "Verify": "Test the homepage and the wiki links."
+            }
+          ],
+          "Facts": [
+            {
+              "Asset": "services/website",
+              "Text": "NGINX served the project website.",
+              "Link": "",
+              "Field": "services",
+              "Source": "preview-nginx"
+            }
+          ]
+        }
+      },
+      "Sources": {
+        "preview-nginx": {
+          "ID": "preview-nginx",
+          "Plugin": "NGINX",
+          "Target": "Website preview",
+          "Status": "Synthetic example",
+          "Observed": "",
+          "Summary": ""
+        }
+      }
+    }
+  }
+}

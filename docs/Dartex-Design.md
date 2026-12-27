@@ -93,43 +93,39 @@ The first release also includes scoped API adapters for AWS, Kubernetes and Okta
 
 ### 3. The Markdown knowledge model
 
-The tree expresses ownership and navigation. Typed links express relationships. A service spanning three machines gets one service page and three deployment links. An application consuming that service gets its own page. A cluster is optional.
+The wiki opens on the set of environments. Inside each environment the directories are Clusters, Hosts, Users, Datastores, Services and systems, and Network and environment services. Put DNS, identity providers and similar shared controls in Network and environment services. Model each cluster, host, principal, store and service as its own page.
 
-Place distinct AWS accounts under environments/prod/aws/ and environments/dev/aws/. Give genuinely shared resources a single home under environments/shared/. Link consumers and controllers in both directions subject to read permissions. Check all affected environments before changing a shared controller.
+The navigation directory describes the asset type. Each page also declares a parent scope for configuration inheritance. A cluster node appears in Hosts and links to its parent cluster. A service spanning three hosts gets one service page with links to all three deployments. Shared resources get a scoped reference in every consuming environment. Keep local accounts and database roles scoped to their authority even if their display names match.
 
-Example paths relative to the wiki root, with fictional names
+Example paths relative to an environment repository
 
 ```text
-environments/prod/index.md
-environments/prod/auth.md
-environments/prod/clusters/orders/index.md
-environments/prod/clusters/orders/hosts/db-01/auth.md
-environments/prod/clusters/orders/services/orders-pg/auth.md
-environments/prod/apps/checkout/auth.md
-environments/prod/identities/orders-pg/report-reader/index.md
-environments/prod/evidence/obs-431.md
-environments/prod/incidents/inc-82/index.md
-environments/dev/index.md
-environments/dev/auth.md
+index.md
+clusters/orders.md
+hosts/db-01.md
+users/db-report-reader.md
+datastores/orders.md
+services/reporting.md
+network/corporate-dns.md
+wiki.json
 ```
 
-Each environment, cluster, host, service and app gets **the same page set**. A missing observation produces an explicit unknown. A genuinely inapplicable topic carries a reason. Each listed entity has a plain-language description of purpose, owner and significance, or a clearly marked gap.
+Each page records its purpose, links, sources, local evidence and response options. Keep the following fields at the scope where they were collected.
 
-| Page | At the resource | At a parent scope |
-|---|---|---|
-| index.md | Stable ID, aliases, purpose, owner, criticality, lifecycle | Child directory, business functions, coverage and urgent gaps |
-| hosts.md | Placement, host identity and runtime | Fleet, roles and deployment distribution |
-| services.md | Non-baseline services, instances, applications and ownership | Service catalog, consumers and shared infrastructure |
-| identities.md | Non-local users, groups, workload principals, DB roles and access scope | Identity providers, reuse and privileged groups |
-| auth.md | Login paths, methods, authorization rules, exceptions and evidence | Defaults, observed adoption, overrides and unknowns |
-| network.md | Protocol, port, bind scope, service, confirmed clients and policy | Entry points, trust boundaries and shared routes |
-| sbom.md | Product, version, runtime, image digest if available, direct components and source | Version distribution, mixed deployments and missing versions |
-| dependencies.md | Incoming and outgoing links with evidence | Shared dependencies and consequences of disruption |
-| changes.md | What can change, owning system, procedure, risk and recovery | Shared controls, affected descendants and approval policy |
-| mitigations.md | Scenarios and reusable changes | Options spanning resources and combined impact |
-| activity.md | Expected behavior and dated samples | Patterns, exceptions and coverage |
-| queries.md | Procedures to obtain current state | Available checks across descendants |
-| evidence.md | Sources, observation times, conflicts, expiry and gaps | Coverage by plugin, stale children and unresolved discrepancies |
+| Field | Evidence |
+|---|---|
+| Authentication | Configured login methods, policy exceptions and allowed SSO groups at the relevant scope |
+| Configured identities | Local users and groups, directory assignments, workload principals and service accounts |
+| Observed identities | Unique successful account appearances from approved logs in the preceding 30 days, with source, coverage and collection time |
+| Trust | Accepted public-key fingerprints, issuing authorities and identity trust constraints |
+| Scheduled work | Cron and batch schedules, cluster or host placement, enabled state and run-as identity |
+| Services and software | Running services, declared workloads, non-baseline software and evidence of runtime status |
+| Access | Service identities and resources this asset can use, conditions and linked targets |
+| Mitigations | Scope, prerequisites, dependencies, expected impact, approval, verification and recovery |
+
+Display shared authentication, identity and trust settings under **Inherited context**, grouped by parent scope. A node page shows its locally configured users or allowed SSO groups in the local section. It links to cluster-level settings and environment directory policies. Track applicability and effective access separately. Display a coverage gap whenever a relevant source is unavailable, and distinguish missing logs from a verified result with zero observed identities.
+
+Plugins own a bounded set of asset types and fields. A service adapter publishes its own service evidence and supported relationships. An operating system adapter publishes host evidence. A directory adapter publishes scoped identity evidence. Core validates scope before writing linked Markdown pages and a JSON index to the same revision. Keep log summaries free of raw logs and credentials. Retain earlier revisions and identify stale observations when collection is paused or fails.
 
 Baseline OS packages and routine daemons stay out of the service catalog. Define a versioned baseline per OS family and image. Keep security-relevant facts such as SSH authentication or a built-in listener in auth and network pages. A local runtime account can appear as service context without creating a directory of local users.
 

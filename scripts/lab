@@ -20,7 +20,7 @@ services = {
            "-v", f"{root}/deploy/init.sql:/docker-entrypoint-initdb.d/init.sql:ro",
            "-v", "dartex-pg:/var/lib/postgresql/data", "docker.io/library/postgres:17-alpine"],
     "aws": ["--user", "0", "-v", "dartex-awsc:/home/emulator/.aws/emulator", "localhost/dartex-aws"],
-    "kube": ["-v", "dartex-kubec:/keys", "localhost/dartex-kube"],
+    "kube": ["--hostname", "kube-01", "-v", "dartex-kubec:/keys", "localhost/dartex-kube"],
     "okta": ["localhost/dartex-okta"],
     "cloudflare": ["-v", f"{root}/tests/fixtures/cloudflare.mjs:/lab.mjs:ro",
                    "docker.io/library/node:22-alpine", "node", "/lab.mjs"],
