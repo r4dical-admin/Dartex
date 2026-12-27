@@ -19,6 +19,7 @@ type Evidence struct {
 
 type Snapshot struct {
 	Environment lab.Environment
+	Analysis    string `json:",omitempty"`
 	Published   string
 	Sections    []Section
 	Fields      []Field
@@ -42,7 +43,7 @@ var assetScope = map[string]string{
 }
 
 func Build(env lab.Environment, published string, sources []Source) Snapshot {
-	snapshot := Snapshot{env, published, Sections, Fields, Catalog(env), make(map[string]Source)}
+	snapshot := Snapshot{Environment: env, Published: published, Sections: Sections, Fields: Fields, Pages: Catalog(env), Sources: make(map[string]Source)}
 	for _, source := range sources {
 		snapshot.Sources[source.ID] = source
 		for _, value := range source.Facts {
@@ -93,6 +94,9 @@ func (s Snapshot) Markdown(id string) string {
 	p := s.Pages[id]
 	var out strings.Builder
 	fmt.Fprintf(&out, "# %s\n\n%s\n", p.Title, p.Purpose)
+	if id == "overview" && s.Analysis != "" {
+		fmt.Fprintf(&out, "\n## Inference summary\n\n%s\n", s.Analysis)
+	}
 	if p.Parent != "" {
 		fmt.Fprintf(&out, "\nParent scope: [%s](%s)\n", s.Pages[p.Parent].Title, markdownLink(id, p.Parent))
 	}
@@ -165,4 +169,21 @@ func markdownLink(from, to string) string {
 		return to + ".md"
 	}
 	return "../" + to + ".md"
+}
+
+// AddInventory binds a validated registration to one stable page. Its health
+// check cannot contribute facts to other machines, users or scopes.
+func (s Snapshot) AddInventory(source Source, host bool) {
+	kind, purpose := "network/", "Read-only inventory for a registered cloud source."
+	if host {
+		kind, purpose = "hosts/", "Registered host reporting capacity health."
+	}
+	id := kind + source.ID
+	p := page(id, source.Target, purpose, "overview", option("Pause this source and verify the last successful report.", "The wiki retains earlier evidence while this source is paused.", "Confirm the source identity and review the next authenticated report before relying on it."))
+	for _, f := range source.Facts {
+		if f.Asset == id && f.Field == lab.Inventory && f.Link == "" {
+			p.Facts = append(p.Facts, Evidence{f, source.ID})
+		}
+	}
+	s.Pages[id] = p
 }

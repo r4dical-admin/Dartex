@@ -1,9 +1,10 @@
 const $ = id => document.getElementById(id)
-const nav = {environments:'Environments',map:'Impact map',plugins:'Plugins',wiki:'Wiki',incident:'Incidents',activity:'Activity'}
+const nav = {environments:'Environments',map:'Impact map',collection:'Collection',wiki:'Wiki',incident:'Incidents',activity:'Activity',settings:'Settings'}
 const paths = {
  environments:'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
  map:'M5 4h5v5H5z M15 15h5v5h-5z M5 15h5v5H5z M7.5 9v6 M10 6.5h7.5V15',
- plugins:'M8 4v5m8-5v5M5 9h14v2a7 7 0 0 1-14 0zM12 18v3',
+ settings:'M4 6h16M4 12h16M4 18h16M9 4v4M15 10v4M8 16v4',
+ collection:'M8 4v5m8-5v5M5 9h14v2a7 7 0 0 1-14 0zM12 18v3',
  wiki:'M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14',
  incident:'M12 3 2 20h20L12 3zm0 6v5m0 2v1',
  activity:'M2 12h5l3-8 4 16 3-8h5',
@@ -18,7 +19,7 @@ const esc = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;'
 const date = at => at ? new Date(at).toLocaleString('en-GB',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'UTC'})+' UTC' : 'Awaiting collection'
 let state, tab='impact', focusID='app', sequence=0, pending=false
 const route=()=>location.hash.slice(1).split('/')
-const current=()=>Object.hasOwn(nav,route()[0])?route()[0]:'wiki'
+const current=()=>route()[0]==='plugins'?'collection':Object.hasOwn(nav,route()[0])?route()[0]:'wiki'
 const enabled=o=>state.Enabled && !state.Stopped && state.Plugins[o.PluginID] && o.Enabled
 const live=o=>enabled(o) && !o.Failure && !o.NeedsRefresh && o.Observed
 const environment=id=>state.Environments.find(e=>e.ID===id)
@@ -136,7 +137,7 @@ function overview(){
  const sources=instances('lab')
  const coverage=sources.filter(live).length
  return title('Impact map','Reporting lab · Explore the reporting app and its dependencies.','<a class="btn" target="_blank" href="http://127.0.0.1:8741/">Open sample app</a>')+
- graph()+'<div class="heading minor"><h2>Collection coverage <span>'+coverage+' of '+sources.length+'</span></h2><a href="#plugins">Manage plugins</a></div>'+
+ graph()+'<div class="heading minor"><h2>Collection coverage <span>'+coverage+' of '+sources.length+'</span></h2><a href="#collection/plugins">Manage plugins</a></div>'+
  '<div class="coverage">'+sources.map(o=>'<button data-evidence="'+o.ID+'"><b>'+esc(o.Name)+'<small>'+esc(o.Target)+'</small></b>'+status(o)+'</button>').join('')+'</div>'
 }
 const expanded=new Set()
@@ -176,10 +177,11 @@ function incident(){
 }
 function activity(){
  return title('Activity','Recent mapping runs, access changes and operator decisions.')+
- '<div class="panel">'+state.Events.map(e=>'<div class="event"><small>'+date(e.At)+'</small>'+esc(e.Detail)+'</div>').join('')+'</div>'
+ '<div class="panel">'+(state.Events||[]).map(e=>'<div class="event"><small>'+date(e.At)+'</small>'+esc(e.Detail)+'</div>').join('')+'</div>'
 }
 async function request(url,args){
  const res=await fetch(url,args)
+ if(res.status===401&&url!=="/api/login"){signIn();throw new Error("Sign in to Dartex.")}
  if(!res.ok)throw new Error(await res.text())
  return res
 }
@@ -194,7 +196,7 @@ async function wiki(seq){
  const env=environment(id)
  if(!env)throw Error('Environment unavailable.')
  if(!state.Revisions[id]){
-  content.innerHTML='<a href="#wiki">Environments</a>'+title(env.Name,'Run mapping to publish the first wiki.')
+  content.innerHTML='<a href="#wiki">Environments</a>'+title(env.Name,'The first wiki revision is awaiting evidence and analysis.')+analysisNote(id)
   return
  }
  const query=new URLSearchParams({environment:id})
@@ -220,7 +222,7 @@ async function wiki(seq){
   const snapshot=await tree.json()
   if(seq!==sequence)return
   const hasFile=Object.hasOwn(snapshot.Pages,page)
-  const mayEdit=hasFile&&rev===latest
+  const mayEdit=hasFile&&rev===latest&&state.Actor.Role!=='viewer'
   if(hasFile)query.set('page',page)
   const rawURL='/api/wiki?'+query
   const rendered=hasFile?await request(rawURL+'&view=rendered-edit'):null
@@ -231,6 +233,8 @@ async function wiki(seq){
   const toolbar='<div class="dw-archives">'+versions+raw+edit+'</div>'
   content.innerHTML=wikiReader.render(snapshot,selection,{toolbar})
   if(edited)wikiEditor.showEditedPage(edited)
+  if(page==='overview'&&snapshot.Analysis)content.insertAdjacentHTML('afterbegin','<div class="review"><b>Inference summary</b> '+esc(snapshot.Analysis)+'</div>')
+  if(!revision&&state.Analysis[id]?.Pending?.length)content.insertAdjacentHTML('afterbegin',analysisNote(id))
   if(mayEdit)wikiEditor.attach({id,page,rev,url:rawURL,edited})
  }
  $('versions').onchange=()=>{location.hash=wikiReader.path(id,page,$('versions').value)}
@@ -243,9 +247,12 @@ async function wiki(seq){
  }
 }
 function render(){
- const seq=++sequence, name=current()
+ const seq=++sequence, name=!environment('lab')&&['map','incident'].includes(current())?'environments':current()
+ document.body.classList.remove('signed-out')
+ document.querySelector('.scope span').textContent=state.Actor.Name+' · '+state.Actor.Role
+ $('stop').hidden=$('map').hidden=state.Actor.Role!=='admin'
  $('scope').textContent=state.Environments.length===1?state.Environments[0].Name:state.Environments.length+' environments'
- $('nav').innerHTML=Object.entries(nav).map(([k,label])=>'<a href="#'+k+(k==='wiki'&&name==='environments'&&environment(route()[1])?'/'+route()[1]:'')+'" class="'+(name===k?'selected':'')+'">'+icon(k)+label+'</a>').join('')
+ $('nav').innerHTML=Object.entries(nav).filter(([k])=>environment('lab')||!['incident','map'].includes(k)).map(([k,label])=>'<a href="#'+k+(k==='wiki'&&name==='environments'&&environment(route()[1])?'/'+route()[1]:'')+'" class="'+(name===k?'selected':'')+'">'+icon(k)+label+'</a>').join('')
  $('crumb').textContent='Workspace  /  '+nav[name]
  document.title='Dartex · '+nav[name]
  $('when').textContent=state.Running?'Collecting evidence…':date(state.LastRun)
@@ -259,7 +266,8 @@ function render(){
   if(editor&&!editor.hidden&&editor.dataset.route===location.hash)return
   $('content').innerHTML='<p>Reading revision…</p>'
   wiki(seq).catch(e=>{if(seq===sequence)$('content').textContent=e.message})
- }else $('content').innerHTML=({environments, map:overview,plugins,incident,activity})[name]()
+ }else $('content').innerHTML=({environments, map:overview,collection:collectionPage,settings:settingsPage,incident,activity})[name]()
+ if(state.Actor.Role!=='admin')document.querySelectorAll('[data-act]').forEach(el=>el.disabled=true)
 }
 let poll
 async function sync(action, id='',value=false){
@@ -270,8 +278,9 @@ async function sync(action, id='',value=false){
   const res=action?await request('/api/control',{method:'POST',headers:{'Content-Type':'application/json','X-Dartex':'lab'},body:JSON.stringify({action,id,value})}):await request('/api/state')
   state=await res.json()
   render()
-  if(state.Running)poll=setTimeout(()=>sync(),300)
- }catch(e){notice(e.message);poll=setTimeout(()=>sync(),2400)}
+  if(state.Running||state.Analyzing)poll=setTimeout(refreshWhenIdle,500)
+  else if(current()==='collection'&&route()[1]==='scheduled')poll=setTimeout(refreshWhenIdle,15000)
+ }catch(e){notice(e.message);if(state)poll=setTimeout(()=>sync(),2400)}
  finally{pending=false}
 }
 $('map').onclick=()=>sync('map')

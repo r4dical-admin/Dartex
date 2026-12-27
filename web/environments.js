@@ -62,7 +62,7 @@ function hostInventory(hosts){
   const tags=group.map(o=>'<button class="instance-tag" data-evidence="'+o.ID+'" title="Inspect '+esc(o.Name)+' evidence"><i class="'+(live(o)?'ok':enabled(o)&&o.Failure?'warn':'')+'"></i>'+esc(o.Name)+'</button>').join('')
   return '<div class="host-row" data-host="'+esc(target)+'"><b>'+esc(target)+'</b><div>'+tags+'</div><small>'+group.filter(live).length+' of '+group.length+' current</small></div>'
  })
- return '<div class="heading minor"><h2>Hosts <span>'+hosts.length+'</span></h2><a href="#plugins">Manage plugins</a></div><div class="panel">'+rows.join('')+'</div>'
+ return '<div class="heading minor"><h2>Hosts <span>'+hosts.length+'</span></h2><a href="#collection/plugins">Manage plugins</a></div><div class="panel">'+rows.join('')+'</div>'
 }
 function environments(){
  const id=route()[1],single=state.Environments.length===1

@@ -63,7 +63,7 @@ func (s *Server) editWiki(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	if dir == "" {
+	if dir == "" || !s.canUse(r, input.Environment) {
 		http.NotFound(w, r)
 		return
 	}

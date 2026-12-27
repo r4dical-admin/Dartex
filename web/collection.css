@@ -1,0 +1,32 @@
+[hidden]{display:none!important}
+.c-tabs,.c-row,.review,.c-checks label,.c-form label:has(input[type=checkbox]){display:flex;align-items:center;gap:14px}
+.c-tabs{flex-wrap:wrap;gap:8px 22px;margin:0 0 24px;border-bottom:1px solid var(--border)}
+.c-tabs a{color:var(--muted);padding:14px 0;border-bottom:3px solid transparent}
+.c-tabs [aria-current]{border-color:var(--teal);color:var(--teal)}
+.c-tabs select{margin:0 0 6px auto}
+.c-form,.c-form label,#c-method{display:grid;gap:7px;min-width:0}
+.c-form{padding:24px;gap:18px;max-width:800px}
+.c-form label{font-size:.9rem;font-weight:550}
+.c-form input:not([type=checkbox]),.c-form select,.c-tabs select{background:white;border:1px solid #bccbd4;border-radius:7px;padding:10px 12px;font:inherit;color:inherit;min-width:0;max-width:100%}
+.c-form input[type=checkbox]{accent-color:var(--teal);margin:0}
+.c-form p,.c-block small,.review small,.c-row small,#detail p{color:var(--muted);font-size:.9rem;font-weight:400;display:block}
+.c-form .actions,.c-block .actions{flex-wrap:wrap}
+.c-form button{justify-self:start}
+.c-checks,.c-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr));gap:14px}
+.c-block details{padding:18px 22px}
+.c-block summary{cursor:pointer;color:var(--teal);font-weight:600}
+.c-heading,.c-block{margin:20px 0 12px}
+.c-row{display:grid;grid-template-columns:minmax(140px,1fr) minmax(170px,1.4fr) 155px 94px;padding:16px 22px;overflow-wrap:anywhere;font-size:.92rem}
+.c-row+.c-row,.c-row+.c-form{border-top:1px solid var(--border)}
+.c-row>*{justify-self:start}
+.c-row [data-evidence]:hover b{text-decoration:underline}
+.review{justify-content:space-between;padding:16px 20px;margin:0 0 20px;color:#164d48;background:#e4f4f0;border-radius:10px;font-size:.92rem;overflow-wrap:anywhere}
+.review a{flex-shrink:0}
+#detail .c-form{padding:16px 0}
+#detail [role=alert]{color:#a33222}
+.c-form code,#issued-token{padding:12px;background:#edf3f6;border-radius:6px;overflow-wrap:anywhere;display:block;font-size:.87rem}
+#issued-token{margin:16px 0;user-select:all}
+.signed-out{display:block}
+.signed-out aside,.signed-out header{display:none}
+.signed-out main{max-width:540px;margin:12vh auto}
+@media(max-width:1020px){.c-row{grid-template-columns:1fr 1fr}.c-tabs select{margin-left:0}.c-block .bar,.review{align-items:flex-start;flex-wrap:wrap}.c-form{padding:16px}.c-block details{padding:12px}.c-block details .c-form{padding:14px 0}}

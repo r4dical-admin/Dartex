@@ -4,11 +4,11 @@ Dartex builds an environment wiki for incident responders. Browse from an enviro
 
 > **Beta software. Use at your own risk.** Dartex is provided as is, without warranty. To the fullest extent permitted by law, the licensor assumes no responsibility or liability for use of the software or resulting loss or damage. See the [PolyForm Internal Use License 1.0.0](LICENSE).
 
-The beta runs a synthetic reporting environment on your machine, with an optional website preview environment. Keep the console on loopback. It has no multi-user authentication. Never supply live credentials or connect this lab to production. The incident exercise records decisions locally and performs no remediation.
+The beta runs a synthetic reporting environment on your machine, with an optional website preview environment. Keep the console on loopback. The unconfigured lab opens without sign-in. Create the first administrator under **Settings → Dartex users** before adding sources or inference. Keep this beta isolated from production. The incident exercise records decisions locally and performs no remediation.
 
 ![Reporting environment with web routes, data flow, host assignments and connected services](docs/screenshots/environments.png)
 
-See the [environment list](docs/screenshots/environment-list.png), [impact map](docs/screenshots/console.png), [plugin controls](docs/screenshots/plugins.png), [locally saved report](docs/screenshots/report.png), [website](docs/screenshots/website.png) and [account wiki page](docs/screenshots/website-wiki.png).
+See [scheduled collections](docs/screenshots/collection.png), the [environment list](docs/screenshots/environment-list.png), [impact map](docs/screenshots/console.png), [plugin controls](docs/screenshots/plugins.png), [locally saved report](docs/screenshots/report.png), [website](docs/screenshots/website.png) and [account wiki page](docs/screenshots/website-wiki.png).
 
 ## Quickstart
 
@@ -30,7 +30,7 @@ cd Dartex
 
 **Wiki** opens the environment library. Select **Reporting lab** and follow the links from Reports to its database role and order totals. Choose a Git revision to review the earlier state of any page. **Environments** opens the data flow directly for one environment. To try the list view, run `./scripts/lab start preview`, reload the console and run mapping. **Website preview** serves the static website on [port 8743](http://127.0.0.1:8743). Both environments have an `edge-01` host. Each has independent evidence and wiki revisions. Run `./scripts/lab stop preview` and reload to return to a single environment. These two commands recreate the console with the new selection and keep the data volume.
 
-**Plugins** keeps one row per type. Expand a row to see each instance’s environment, target, status, observation time and saved switch. The reporting lab has eight types and nine instances. Linux / SSH runs on both `app-01` and `edge-01`. The latter also runs NGINX. Preview adds a tenth instance of type NGINX.
+**Collection → Plugins** keeps one row per type. Expand a row to see each instance’s environment, target, status, observation time and saved switch. The reporting lab has eight types and nine instances. Linux / SSH runs on both `app-01` and `edge-01`. The latter also runs NGINX. Preview adds a tenth instance of type NGINX.
 
 **Run mapping** checks enabled instances across the workspace. Pausing a type preserves its individual switches. **All plugins** suspends collection without changing either level. **Select all** selects every configured type and instance. **Emergency stop** cancels outstanding collection and blocks new runs until resumed. Run mapping after resuming to refresh evidence. These controls govern collection. The sample services have separate lifecycle commands.
 
@@ -63,9 +63,17 @@ All application storage stays on local container volumes.
 | `dartex-reports` | The sample application replaces `/reports/daily.txt` atomically on successful report requests. |
 | `dartex-pg` | Synthetic input rows and grants for the PostgreSQL exercise. |
 
-**AWS Emulator is an optional read-only inventory source.** The collector permits an HTTPS bucket-list request to the fixed local emulator only and refuses redirects. An empty list is valid. The sample has no AWS credentials or SDK integration. Neither program creates buckets or uploads reports, state or backups. The emulator, SSH and Kubernetes fixtures use separate local volumes for their lab connection material. Keep those volumes private.
+**AWS Emulator is an optional read-only inventory source.** The emulator collector permits an HTTPS bucket-list request to the fixed local emulator only and refuses redirects. An empty list is valid. The sample has no AWS credentials or SDK integration. Neither program creates buckets or uploads reports, state or backups. The emulator, SSH and Kubernetes fixtures use separate local volumes for their lab connection material. Keep those volumes private.
 
-## What the eight plugins check
+## Collection and Settings
+
+1. In **Settings → Dartex users**, create a local administrator. Sign-in then applies to everyone. A restart ends active sessions. Operators can manage schedules and upload reports. Editors can edit wiki pages. Viewers can read their assigned environment.
+2. Under **Collection → Scheduled collections**, select an environment, choose instances and save an interval. An empty selection includes every eligible server-side instance. **Run once** uses the same scope. The last 100 run records are local. Scheduled work continues without a model.
+3. Open **Settings → Inference** for that environment. Supply a full Chat Completions URL ending in `/chat/completions`, a model ID and timeout. **Test connection** sends a synthetic example. **Save endpoint** enables review of pending and future changes. To use a bearer key, supply `DARTEX_INFERENCE_URL` and `DARTEX_INFERENCE_KEY` in the launcher environment before creating the console, then select the server key option. The URL must match exactly. Use HTTPS. HTTP is accepted for a local model or an explicitly pinned development endpoint.
+4. In **Collection → Sources**, add a host. Under **Scripts and results**, download its Python 3 script. Run it without arguments and upload the JSON, or choose the default cron option and issue a reporting token. See [host setup, AWS roles and current limits](docs/COLLECTION.md#running-the-beta).
+5. Compare **Run history** with the wiki status. Unchanged observations skip model calls and commits. Changed observations remain pending until inference succeeds. Failures keep the prior wiki available and retry with backoff. A newer result can replace a pending change. Local Markdown edits survive publication. The original unconfigured manual lab exercise still renders synthetic examples offline.
+
+## What the eight fixture plugins check
 
 | Source | Current scope |
 | --- | --- |
@@ -87,7 +95,10 @@ Run the browser suite against the running lab, with every collector enabled, eme
 npm ci --prefix tests/e2e
 node tests/e2e/lab.mjs
 node tests/e2e/environments.mjs
+node tests/e2e/collection.mjs
 ```
+
+Run the original suites on a disposable, unconfigured lab before enabling sign-in. The collection suite launches a separate console on port 8745 and a deterministic inference fixture on the lab network. It never installs a real cron entry or contacts a live provider.
 
 Start with only the reporting environment for the environments suite. It restarts the proxy and console, adds and removes the preview, and verifies instance controls, host grouping, partial outages and wiki isolation. With all nine reporting instances healthy, `node tests/e2e/screenshots.mjs` refreshes the screenshots and checks the website. Run `node tests/e2e/screenshots.mjs --website-only` to check just the homepage and lab wiki without starting the containers.
 

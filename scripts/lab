@@ -99,6 +99,13 @@ def start(names):
         options=[]
         if name=="console" and exists("container","dartex-preview"):
             options=["-e","DARTEX_PREVIEW=1"]
+        if name=="console":
+            for key in ("DARTEX_INFERENCE_URL","DARTEX_INFERENCE_KEY","DARTEX_AWS_ROLE_ARN","DARTEX_AWS_REGION"):
+                if os.getenv(key):
+                    options.extend(["-e",key])
+            if os.getenv("DARTEX_WEB_IDENTITY_FILE"):
+                token=Path(os.environ["DARTEX_WEB_IDENTITY_FILE"]).resolve(strict=True)
+                options.extend(["-v",f"{token}:/run/dartex-identity:ro","-e","AWS_WEB_IDENTITY_TOKEN_FILE=/run/dartex-identity"])
         run("run","-d","--name",container,"--network",network,"--network-alias",name,*options,*services[name])
         if name=="preview":
             wait_for("8743/","Dartex")
@@ -108,10 +115,10 @@ def start(names):
             if exists("container",proxy):
                 run("restart","-t","2",proxy)
     if "console" in names:
-        wait_for("8740/api/state",'"Running":false')
+        wait_for("8740/api/health",'"Running":false')
         print("Dartex beta   http://127.0.0.1:8740")
         print("Sample app    http://127.0.0.1:8741  ·  http://127.0.0.1:8742")
-        print("Synthetic lab only. Use at your own risk. See LICENSE.")
+        print("Local beta. Keep the console on loopback. Use at your own risk. See LICENSE.")
 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument("command",choices=["up","down","start","stop","build","status","revoke","grant"])

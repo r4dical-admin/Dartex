@@ -71,6 +71,7 @@ try {
   assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth),'Environment overflow at '+width)
  }
  await page.setViewportSize({width:1400,height:1050})
+ await link('Collection')
  await link('Plugins')
  await group('linux')
  await flip(ssh,false)
@@ -156,6 +157,7 @@ try {
  await page.getByRole('heading',{name:'kube-01',exact:true}).waitFor()
  await page.goBack()
  await page.getByRole('heading',{name:'Reporting Kubernetes',exact:true}).waitFor()
+ await link('Collection')
  await link('Plugins')
  await group('nginx')
  await flip(web,false)

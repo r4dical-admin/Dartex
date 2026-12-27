@@ -43,7 +43,7 @@ The first brief also answers **what changed before the alert, which business fun
 
 Self-host one organization per installation. Build one Go executable extending PocketBase with Dartex Core, both orchestrators, background workers and a compiled web UI. Ship one Docker image, one running container and one HTTP listener. The component boundaries above are logical. Use different scoped credentials for collection and response. Run scripts through the target adapters, never in the web process. Keep production execution disabled during the mapping pilot.
 
-Use a provider-neutral model interface with local or remote endpoints selected per environment. An existing inference endpoint is an integration outside the Dartex container. No additional Dartex service is required. Bundle UI assets locally. When inference is unavailable, retain wiki browsing, graph navigation and response history. Never silently switch providers.
+Use a provider-neutral model interface with local or remote endpoints selected per environment. An existing inference endpoint is an integration outside the Dartex container. No additional Dartex service is required. Bundle UI assets locally. When inference is unavailable, retain wiki browsing, graph navigation and response history. Complete scheduled collections and compare their evidence to the last run. Keep changes since the published revision pending until inference succeeds. An unchanged run cannot discard a pending review. Never silently switch providers.
 
 | Persistent path | Contents |
 |---|---|
@@ -64,7 +64,7 @@ Return Markdown plus revision and evidence metadata for the UI, or text/markdown
 
 Use a shared environment selector and stable links across all views. Preserve the current incident and resource when switching views.
 
-**Environments** is the workspace landing page. List configured environments, host counts, current collection coverage and last check time. If there is exactly one environment, open its overview directly. Show the environment’s overall data flow, host inventory and scoped service connections. Keep the detailed access and dependency analysis in **Impact map**. Distinguish a declared route from a successful request or a verified grant. Reused hostnames across environments must not join records.
+**Wiki** is the workspace landing page. Its root lists authorized environments. **Environments** shows host counts, current collection coverage and last check time. If there is exactly one environment, open its overview directly. Show the environment’s overall data flow, host inventory and scoped service connections. Keep the detailed access and dependency analysis in **Impact map**. Distinguish a declared route from a successful request or a verified grant. Reused hostnames across environments must not join records.
 
 | View | First release |
 |---|---|
@@ -72,7 +72,8 @@ Use a shared environment selector and stable links across all views. Preserve th
 | Wiki | Browse and search rendered pages or source. Compare revisions, inspect evidence, backlinks and available changes, and submit an owner correction. |
 | Graph | Start at a resource or alert. Expand directed edges, filter by type, open wiki pages and switch between potential impact, access review and dependency impact. |
 | Responses | Assign, escalate and hand over incidents. Show options, approvals, effects, expiry, verification, history, eligible reverts and post-incident reviews. |
-| Mapping | Track collection rounds, generated scripts, permission requests and saved plugins. Open the coverage dashboard, investigate changes and resolve evidence gaps. Authorized operators can switch all plugins together or manage each plugin. |
+| [Collection](COLLECTION.md) | Manage sources, plugins, scheduled collections, and scripts and results. Follow a run from enrollment through evidence review to its wiki revision. |
+| [Settings](COLLECTION.md#settings-and-inference) | Configure inference endpoints, models, Dartex users and environment permissions. |
 | Notifications | Show outstanding requests, changes, failures and overdue work with links to authorized records. |
 
 Build the graph from the same PocketBase entity and edge indexes used by chat. Filter before traversal so hidden resources do not leak through labels, counts or tooltips. Include deployment, identity, dependency and controller edges. For example, a responder can follow checkout to its load balancer, inspect a drain operation and preview affected backends. Start with a basic interactive node-and-edge view and defer visual polish and larger topology layouts.
@@ -85,11 +86,13 @@ Build the graph from the same PocketBase entity and edge indexes used by chat. F
 
 | First release | Dispatch and return |
 |---|---|
+| Scheduled Linux host | Default to a reviewed installer with cron, approved plugins and outbound reporting to the self-hosted ingestion address. Discard installation credentials after the attempt. |
+| AWS role | Use an approved workload identity to assume the configured read-only role for the account and regions in scope. |
 | Agentless SSH | Verify host identity, run a scoped script and return locally filtered results |
 | Manual scripts | Export a reviewable bundle with a job ID. Validate target and age on import and label operator-supplied evidence |
 | Existing infrastructure | Submit via the organization’s management system and reconcile completion using its job reference |
 
-The first release also includes scoped API adapters for AWS, Kubernetes and Okta and an MCP adapter for Cloudflare. Core selects allowlisted operations with pinned input and output contracts. For Cloudflare, authorize only required reads and keep the general-purpose code execution tool out of the collector path. Filter sensitive results inside the trusted environment before transmission to Core. No persistent agent is required.
+The first release also includes scoped API adapters for AWS, Kubernetes and Okta and an MCP adapter for Cloudflare. Core selects allowlisted operations with pinned input and output contracts. For Cloudflare, authorize only required reads and keep the general-purpose code execution tool out of the collector path. Filter sensitive results inside the trusted environment before transmission to Core. [Collection and Settings](COLLECTION.md) describes the enrollment and reporting options.
 
 ### 3. The Markdown knowledge model
 
@@ -262,7 +265,7 @@ A plugin type can have multiple instances. Each instance has a stable ID, enviro
 
 Keep the existing plugin list grouped by type. Expand a row to inspect and toggle individual instances, including the environment and target for each. Apply the installation, type and instance switches together. A parent pause preserves the child switches. Resume requires a fresh observation before an affected result is current. Never let a sibling’s successful check replace missing evidence for a different target.
 
-In Mapping, provide an installation-wide **All plugins** switch and an individual switch for each plugin. Show each plugin's saved setting and effective status, including why it is unavailable. The global switch pauses all plugin operations while preserving individual selections. Turning it back on restores the selected subset. Provide a bulk selection action for operators who want to enable every plugin together. A single plugin can be switched off while the others continue. Save settings atomically, keep them across restarts and audit the actor and time. Treat a plugin added after setup as a separate selection. Demo setup can preselect all eight fixture plugins explicitly.
+In **Collection → Plugins**, provide an installation-wide **All plugins** switch and an individual switch for each plugin. Show each plugin's saved setting and effective status, including why it is unavailable. The global switch pauses all plugin operations while preserving individual selections. Turning it back on restores the selected subset. Provide a bulk selection action for operators who want to enable every plugin together. A single plugin can be switched off while the others continue. Save settings atomically, keep them across restarts and audit the actor and time. Treat a plugin added after setup as a separate selection. Demo setup can preselect all eight fixture plugins explicitly.
 
 For dispatch, require the global switch, the plugin's saved setting, its approved release, a scoped grant and normal policy. Check those conditions for scheduled and manual jobs, incident refreshes, retries, MCP calls, manual bundle issuance and plugin-backed response operations including automatic recovery. Recheck immediately before dispatch. While disabled, skip queued work and request cancellation of in-flight operations where possible. Reconcile already-dispatched operations, keep their audit trail and quarantine late collector results from the paused run. Surface affected pending recoveries and notify the owner through the independent path. Require fresh approval for pending plugin-backed changes when resuming. Emergency stop remains an independent, higher-priority control.
 

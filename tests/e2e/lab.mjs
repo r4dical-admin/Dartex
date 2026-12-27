@@ -60,6 +60,7 @@ try{
  await button('Inspect evidence').click()
  await page.getByRole('dialog').getByText(/SELECT grant/).waitFor()
  await button('Close').click()
+ await nav('Collection')
  await nav('Plugins')
  for(const pluginID of Object.keys(start.Plugins)){
   const o=Object.values(start.Sources).find(source=>source.PluginID===pluginID)

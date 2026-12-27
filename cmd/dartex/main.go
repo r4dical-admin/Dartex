@@ -1,4 +1,4 @@
-// Dartex beta serves fixed, loopback-only synthetic environments.
+// Dartex beta serves a loopback-only workspace with synthetic lab fixtures.
 package main
 
 import (
@@ -38,6 +38,7 @@ type Observation struct {
 }
 type Event struct{ At, Detail string }
 type State struct {
+	Collection
 	Enabled, Stopped                    bool
 	Plugins                             map[string]bool
 	Sources                             map[string]Observation
@@ -47,6 +48,10 @@ type State struct {
 	Events                              []Event
 }
 type Server struct {
+	sessions       map[string]session
+	analyzing      string
+	analysisSerial int
+	cancelAnalysis context.CancelFunc
 	sync.Mutex
 	app          *core.BaseApp
 	state        State
@@ -120,6 +125,7 @@ func (s *Server) load() error {
 		item.Name, item.Source = lab.Plugins[p.PluginID], p.Source
 		s.state.Sources[p.ID] = item
 	}
+	s.initCollection()
 	for id, o := range s.state.Sources {
 		if !s.configured[id] {
 			o.NeedsRefresh = true
@@ -136,7 +142,7 @@ func (s *Server) save() error {
 	_, err = s.app.DB().NewQuery("INSERT OR REPLACE INTO dartex_state(id,body) VALUES (1,{:body})").Bind(dbx.Params{"body": string(raw)}).Execute()
 	return err
 }
-func (s *Server) snapshot(w http.ResponseWriter) {
+func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	view := s.state
 	view.Sources = map[string]Observation{}
@@ -149,11 +155,22 @@ func (s *Server) snapshot(w http.ResponseWriter) {
 		view.Revisions[e.ID] = s.state.Revisions[e.ID]
 		view.Updated[e.ID] = s.state.Updated[e.ID]
 	}
+	actor := s.filterSnapshot(r, &view)
+	if actor.Role == "" {
+		http.Error(w, "Sign in.", 401)
+		return
+	}
+	analyzing := s.analyzing
+	if !actor.allows(analyzing) {
+		analyzing = ""
+	}
 	json.NewEncoder(w).Encode(struct {
 		State
+		Actor        User
+		Analyzing    string
 		Running      bool
 		Environments []lab.Environment
-	}{view, s.running, s.environments})
+	}{view, actor, analyzing, s.running, s.visibleEnvironments(actor)})
 }
 func (s *Server) available(id string) bool {
 	o := s.state.Sources[id]
@@ -162,7 +179,7 @@ func (s *Server) available(id string) bool {
 func (s *Server) jobs() map[string]int {
 	jobs := map[string]int{}
 	for id := range s.configured {
-		if s.available(id) {
+		if s.available(id) && !s.state.Registered[id].isHost() {
 			jobs[id] = s.generation[id]
 		}
 	}
@@ -170,6 +187,7 @@ func (s *Server) jobs() map[string]int {
 }
 func (s *Server) invalidate(id string) {
 	s.generation[id]++
+	s.cancelReview()
 	item := s.state.Sources[id]
 	if !s.available(id) {
 		item.NeedsRefresh = true
@@ -195,6 +213,10 @@ func (s *Server) change(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Lock()
 	defer s.Unlock()
+	if s.actor(r).Role != "admin" {
+		http.Error(w, "Administrator required.", 403)
+		return
+	}
 	previous, _ := json.Marshal(s.state)
 	switch input.Action {
 	case "map":
@@ -204,8 +226,8 @@ func (s *Server) change(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.running = true
-		go s.mapLab(jobs)
-		s.snapshot(w)
+		go s.mapLab(jobs, "Manual", "")
+		s.snapshot(w, r)
 		return
 	case "global", "stop", "all":
 		if input.Action == "global" {
@@ -231,6 +253,9 @@ func (s *Server) change(w http.ResponseWriter, r *http.Request) {
 		s.state.record(label + onOff(input.Value))
 	case "plugin":
 		name, ok := lab.Plugins[input.ID]
+		if _, found := s.state.Plugins["capacity"]; found && input.ID == "capacity" {
+			name, ok = "Host capacity", true
+		}
 		if !ok {
 			http.Error(w, "Unknown plugin", 404)
 			return
@@ -270,7 +295,7 @@ func (s *Server) change(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Storage error. Dispatch suspended.", 500)
 		return
 	}
-	s.snapshot(w)
+	s.snapshot(w, r)
 }
 func onOff(on bool) string {
 	if on {
@@ -279,9 +304,12 @@ func onOff(on bool) string {
 	return " disabled"
 }
 
-func (s *Server) mapLab(jobs map[string]int) {
+func (s *Server) mapLab(jobs map[string]int, trigger, schedule string) {
+	s.Lock()
+	instances := append([]lab.Instance(nil), s.instances...)
+	s.Unlock()
 	readings := map[string]Observation{}
-	for _, p := range s.instances {
+	for _, p := range instances {
 		s.Lock()
 		version, ok := jobs[p.ID]
 		if !ok || !s.available(p.ID) || s.generation[p.ID] != version {
@@ -312,7 +340,7 @@ func (s *Server) mapLab(jobs map[string]int) {
 	}
 	s.Lock()
 	defer s.Unlock()
-	defer func() { s.running = false }()
+	defer func() { s.running = false; s.analyzePending() }()
 	before, _ := json.Marshal(s.state)
 	count, failed := 0, 0
 	checked := map[string]bool{}
@@ -328,6 +356,11 @@ func (s *Server) mapLab(jobs map[string]int) {
 		}
 	}
 	if count == 0 {
+		if sch, ok := s.state.Schedules[schedule]; ok {
+			sch.Outcome = "Canceled"
+			s.state.Schedules[schedule] = sch
+			s.save()
+		}
 		return
 	}
 	if checked["lab"] {
@@ -335,8 +368,8 @@ func (s *Server) mapLab(jobs map[string]int) {
 		old := s.state.Access
 		s.state.Access = "Unknown"
 		valid := func(id string) bool {
-			v, ok := readings[id]
-			return ok && v.Failure == "" && s.available(id) && s.generation[id] == jobs[id]
+			v := s.state.Sources[id]
+			return v.Observed != "" && !v.NeedsRefresh && v.Failure == "" && s.available(id)
 		}
 		if valid("linux") && valid("postgresql") && a.Result.Proof && !b.Result.Proof {
 			s.state.Access = "Denied"
@@ -354,13 +387,19 @@ func (s *Server) mapLab(jobs map[string]int) {
 		if !checked[env.ID] {
 			continue
 		}
-		var rev string
-		rev, err = s.publish(env)
-		if err != nil {
+		var failures []string
+		for id, o := range readings {
+			if o.Environment == env.ID && o.Failure != "" {
+				failures = append(failures, id)
+			}
+		}
+		if err = s.complete(env, trigger, failures); err != nil {
 			break
 		}
-		s.state.Revisions[env.ID] = rev
-		s.state.Updated[env.ID] = s.state.LastRun
+		if sch, ok := s.state.Schedules[schedule]; ok {
+			sch.Outcome = s.state.Runs[0].Outcome
+			s.state.Schedules[schedule] = sch
+		}
 	}
 	if err == nil {
 		s.state.Revision = s.state.Revisions["lab"]
@@ -393,7 +432,7 @@ func (wiki wikiDir) git(args ...string) (string, error) {
 	out, err := cmd.Output()
 	return strings.TrimSpace(string(out)), err
 }
-func (s *Server) publish(env lab.Environment) (string, error) {
+func (s *Server) publish(env lab.Environment, summary string) (string, error) {
 	state := s.state
 	repository := wikiFor(env)
 	git := repository.git
@@ -409,7 +448,7 @@ func (s *Server) publish(env lab.Environment) (string, error) {
 		fmt.Fprintf(&body, "\n## Account access\n\napp-01 / report-reader → db-01 / orders-pg · SELECT daily_totals · %s\n", state.Access)
 	}
 	for _, p := range s.instances {
-		if p.Environment != env.ID {
+		if p.Environment != env.ID || (s.state.Registered[p.ID].isHost() && state.Sources[p.ID].Observed == "") {
 			continue
 		}
 		o := state.Sources[p.ID]
@@ -433,7 +472,8 @@ func (s *Server) publish(env lab.Environment) (string, error) {
 	for i := range canonicalSources {
 		canonicalSources[i].Observed = ""
 	}
-	canonical := wiki.Build(env, "", canonicalSources)
+	canonical := s.buildTree(env, "", canonicalSources)
+	canonical.Analysis = summary
 	facts, err := json.Marshal(canonical)
 	if err != nil {
 		return "", err
@@ -451,12 +491,13 @@ func (s *Server) publish(env lab.Environment) (string, error) {
 	var meta strings.Builder
 	fmt.Fprintf(&meta, "---\nenvironment: %s\nfacts: %s\npublished: %s\nevidence:\n", env.ID, semantic, state.LastRun)
 	for _, p := range s.instances {
-		if p.Environment != env.ID {
+		if p.Environment != env.ID || (s.state.Registered[p.ID].isHost() && state.Sources[p.ID].Observed == "") {
 			continue
 		}
 		fmt.Fprintf(&meta, "  %s: %s\n", p.ID, state.Sources[p.ID].Observed)
 	}
-	snapshot := wiki.Build(env, state.LastRun, sources)
+	snapshot := s.buildTree(env, state.LastRun, sources)
+	snapshot.Analysis = summary
 	data, err := json.MarshalIndent(snapshot, "", "  ")
 	if err != nil {
 		return "", err
@@ -506,7 +547,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	if repository == "" {
+	if repository == "" || !s.canUse(r, id) {
 		http.NotFound(w, r)
 		return
 	}
@@ -603,8 +644,19 @@ func main() {
 		log.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) { s.Lock(); defer s.Unlock(); s.snapshot(w) })
+	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) { s.Lock(); defer s.Unlock(); s.snapshot(w, r) })
 	mux.HandleFunc("POST /api/control", s.change)
+	mux.HandleFunc("POST /api/collection", s.collectionAction)
+	mux.HandleFunc("POST /api/users", s.users)
+	mux.HandleFunc("POST /api/login", s.login)
+	mux.HandleFunc("POST /api/logout", s.logout)
+	mux.HandleFunc("POST /api/report", s.report)
+	mux.HandleFunc("GET /api/script", s.script)
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		s.Lock()
+		defer s.Unlock()
+		jsonReply(w, map[string]bool{"Running": s.running})
+	})
 	mux.HandleFunc("GET /api/history", s.history)
 	mux.HandleFunc("GET /api/wiki", s.history)
 	mux.HandleFunc("POST /api/wiki", s.editWiki)
@@ -618,22 +670,29 @@ func main() {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if r.Host != "127.0.0.1:8740" && r.Host != "localhost:8740" {
+		port := os.Getenv("DARTEX_LOCAL_PORT")
+		if port == "" {
+			port = "8740"
+		}
+		if r.Host != "127.0.0.1:"+port && r.Host != "localhost:"+port {
 			http.Error(w, "Local lab only", 403)
 			return
 		}
-		if r.Method == "POST" && (r.Header.Get("X-Dartex") != "lab" || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "http://"+r.Host)) {
+		if r.Method == "POST" && r.URL.Path != "/api/report" && (r.Header.Get("X-Dartex") != "lab" || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "http://"+r.Host)) {
 			http.Error(w, "Rejected origin", 403)
 			return
 		}
-		mux.ServeHTTP(w, r)
+		if s.authorize(w, r) {
+			mux.ServeHTTP(w, r)
+		}
 	})
 	if jobs := s.jobs(); s.state.LastRun == "" && len(jobs) > 0 {
 		s.running = true
-		go s.mapLab(jobs)
+		go s.mapLab(jobs, "Manual", "")
 	}
-	log.Print("Dartex beta · synthetic lab only · use at your own risk · see /license")
-	server := http.Server{Addr: ":8740", Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 12 * time.Second, WriteTimeout: 20 * time.Second}
+	go s.scheduler(context.Background())
+	log.Print("Dartex beta · local workspace · use at your own risk · see /license")
+	server := http.Server{Addr: ":8740", Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 12 * time.Second, WriteTimeout: 130 * time.Second}
 	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

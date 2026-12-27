@@ -45,6 +45,7 @@ try {
     await page.getByText('9 of 9', {exact: true}).waitFor()
     await page.locator('.explain').getByText('Verified', {exact: true}).waitFor()
     await capture('console')
+    await page.getByRole('link', {name:'Collection', exact:true}).click()
     await page.getByRole('link', {name:'Plugins', exact:true}).click()
     await page.getByRole('switch', {name:'All plugins'}).waitFor()
     await page.locator('[data-group="linux"]').click()
