@@ -2,6 +2,7 @@ let selectedEnv
 const admin=()=>state.Actor.Role==='admin'
 const operator=()=>['admin','operator'].includes(state.Actor.Role)
 const initialized=()=>Object.keys(state.Users).length>0||!admin()
+const uploadOnly=method=>['cron','manual','inventory'].includes(method)
 const activeEnv=()=>environment(selectedEnv)?.ID||state.Environments[0]?.ID
 const actionButton=(label,action,id='',disabled=false)=>`<button type="button" class="btn" data-action="${action}" data-id="${esc(id)}" ${disabled?'disabled':''}>${label}</button>`
 const submit=label=>`<button class="primary" type="submit">${label}</button>`
@@ -32,13 +33,13 @@ function sourceList(id){
  (!initialized()?setup():'')+analysisNote(id)+
  `<div class="panel">${rows.map(o=>`<div class="c-row"><button data-evidence="${o.ID}"><b>${esc(o.Target)}</b><small>${esc(o.Name)}</small></button>
  <span>${esc(o.Source)}<small>${date(o.Observed)}</small></span>${status(o)}
- ${state.Registered[o.ID]&&o.Host?'<a href="#collection/scripts">Scripts</a>':admin()?switcher(o.Name+' on '+o.Target,'instance',o.Enabled,o.ID):''}</div>`).join('')}</div>`
+ ${uploadOnly(state.Registered[o.ID]?.Method)?'<a href="#collection/scripts">Scripts</a>':admin()?switcher(o.Name+' on '+o.Target,'instance',o.Enabled,o.ID):''}</div>`).join('')}</div>`
 }
 function newSource(){
  show(`<h2>Add source</h2><form class="c-form" data-form="register">
  <p>${esc(environment(activeEnv()).Name)}</p>
  <label>Host or source name<input required name="Target" placeholder="reports-02" maxlength="81"></label>
- <label>Collection method<select name="Method">${options({cron:'Host cron job',manual:'Manual upload',aws:'AWS role with web identity',...(state.HealthTargets?.length?{health:'Service health check'}:{})})}</select></label>
+ <label>Collection method<select name="Method">${options({cron:'Host cron job',manual:'Manual upload',inventory:'Asset inventory upload',aws:'AWS role with web identity',...(state.HealthTargets?.length?{health:'Service health check'}:{})})}</select></label>
  <div id="c-method"></div>${submit('Register source')}</form>`)
  const method=$('detail').querySelector('[name=Method]')
  method.onchange=()=>{
@@ -50,6 +51,10 @@ function newSource(){
    <p>Runs the read-only availability check configured for this service.</p>`
    return
   }
+  if(method.value==='inventory'){
+   $('c-method').innerHTML='<p>Upload a snapshot of container hosts and application accounts. A script is available for the local CTFd lab.</p>'
+   return
+  }
   $('c-method').innerHTML=method.value==='aws'?`<label>Role ARN<input name="RoleARN" required placeholder="arn:aws:iam::123456789012:role/inventory"></label><label>Region<input name="Region" required placeholder="us-east-1"></label><p>Uses the server’s approved workload identity to count S3 buckets. No writes to AWS.</p>`:method.value==='cron'?
  '<p>Install the disk health check locally as the host owner. The hourly job needs Python 3, crontab and an HTTPS report address. Your login credentials stay on the host.</p>':
  '<p>Download the disk health check, run it on the host, then upload the JSON file here.</p>'
@@ -59,7 +64,7 @@ function newSource(){
 function scheduleView(id){
  const sch=state.Schedules[id], can=operator(), busy=state.Running||state.Stopped||!state.Enabled
  const runs=state.Runs.filter(r=>r.Environment===id)
- const eligible=instances(id).filter(o=>!['manual','cron'].includes(state.Registered[o.ID]?.Method))
+ const eligible=instances(id).filter(o=>!uploadOnly(state.Registered[o.ID]?.Method))
  return title('Scheduled collections','Compare each run with the previous result. Host cron jobs run separately.',actionButton('Refresh','refresh'))+
  analysisNote(id)+`<div class="panel c-block"><div class="bar"><div><h2>${sch?sch.Minutes===1?'Every minute':'Every '+sch.Minutes+' minutes':'No active schedule'}</h2>
  <small>${sch?esc(sch.Enabled?'Next run · '+date(sch.Next):'Paused')+' · '+esc(sch.Outcome||'No runs yet'):'Set an interval for this environment.'}</small></div>
@@ -71,21 +76,21 @@ function scheduleView(id){
  <h2 class="c-heading">Run history</h2><div class="panel">${runs.map(r=>`<div class="c-row"><span><b>${esc(r.Trigger)}</b><small>${date(r.At)}</small></span><span>${esc((r.Changes||[]).map(key=>state.Sources[key]?.Target||key).join(', ')||'No changes')}<small>${r.Failures?.length?'Failed checks · '+esc(r.Failures.join(', ')):''}</small></span>${badge(r.Outcome,r.Failures?.length?'warn':'')}${r.Revision?`<a href="${wikiReader.path(id,'overview',r.Revision)}">Wiki</a>`:''}</div>`).join('')||'<p class="padded">No runs recorded yet.</p>'}</div>`
 }
 function scriptView(id){
- const hosts=instances(id).filter(o=>state.Registered[o.ID]&&o.Host)
- return title('Scripts and results','Run each check on its registered host. Reports expire after 24 hours.',actionButton('Refresh','refresh'))+
- (!hosts.length?'<div class="panel padded">Register a host in <a href="#collection/sources">Sources</a> to get its script.</div>':'')+
- hosts.map(o=>{
- const reg=state.Registered[o.ID],direct=reg.Method==='cron',follow=state.Analysis[id]?.FollowUp===o.ID&&!reg.Memory
+ const sources=instances(id).filter(o=>uploadOnly(state.Registered[o.ID]?.Method))
+ return title('Scripts and results','Run checks and upload results for this environment. Reports expire after 24 hours.',actionButton('Refresh','refresh'))+
+ (!sources.length?'<div class="panel padded">Register an upload source in <a href="#collection/sources">Sources</a> to get its script.</div>':'')+
+ sources.map(o=>{
+ const reg=state.Registered[o.ID],direct=reg.Method==='cron',inventory=reg.Method==='inventory',follow=!inventory&&state.Analysis[id]?.FollowUp===o.ID&&!reg.Memory
  const download='/api/script?id='+o.ID
  const file='dartex-'+o.ID+'.py'
  return `<div class="panel c-block"><div class="bar"><div><h2>${esc(o.Target)}</h2><small>${esc(o.Source)} · ${date(o.Observed)}</small></div>${status(o)}</div>
- <div class="c-form"><p>${esc(o.Result.Summary||'Waiting for a first disk health report.')}</p>
+ <div class="c-form"><p>${esc(o.Result.Summary||(inventory?'Waiting for a first inventory report.':'Waiting for a first disk health report.'))}</p>
  ${direct?`<p>Hourly at minute 17 · ${reg.Revoked?'Token revoked. Remove the local job separately.':reg.Issued?'Reporting token active':'Token required for direct delivery'}</p>`:''}
- ${operator()&&enabled(o)&&!reg.Revoked?`<div class="actions"><a class="btn" href="${download}" download>Download script</a>
+ ${operator()&&enabled(o)&&!reg.Revoked?`<div class="actions"><a class="btn" href="${download}" download>${inventory?'Download CTFd inventory script':'Download script'}</a>
  ${follow?`<a class="btn" href="${download}&check=memory" download>Download memory follow-up</a>`:''}</div>
  ${follow?'<p>Inference requested a memory reading. Review the follow-up script and upload its output manually.</p>':''}
  ${direct?`<p>Review the script, then install or remove the job as the host owner. Installation asks for your HTTPS report URL and token.</p><code>python3 ${file} install</code><code>python3 ${file} remove</code>`:''}
- <p>For a file upload, run the downloaded check and save its output.</p><code>python3 ${file} &gt; report.json</code>
+ <p>${inventory?'Run the inventory script on the machine running the CTFd containers.':'For a file upload, run the downloaded check and save its output.'}</p><code>python3 ${file} &gt; report.json</code>
  <form class="actions" data-form="upload" data-id="${o.ID}"><input aria-label="Report for ${esc(o.Target)}" type="file" accept="application/json,.json" required name="file">${submit('Upload result')}</form>`:''}
  ${admin()&&direct?`<div class="actions">${actionButton(reg.Issued?'Rotate token':'Issue token','issue',o.ID,!enabled(o))}${reg.Issued?actionButton('Revoke token','revoke',o.ID):''}</div>`:''}
  ${admin()&&!enabled(o)?'<a href="#collection/plugins">Enable in Plugins</a>':''}</div></div>`
@@ -176,10 +181,11 @@ document.addEventListener('submit',async e=>{
   if(action==='register'){
    await collect(action,values)
    $('modal').close()
-   if(['cron','manual'].includes(values.Method))location.hash='collection/scripts'
+   if(uploadOnly(values.Method))location.hash='collection/scripts'
   }
   if(action==='upload'){
-   if(values.file.size>1024)throw Error('Report exceeds 1 KiB.')
+   const limit=state.Registered[form.dataset.id].Method==='inventory'?96:1
+   if(values.file.size>limit*1024)throw Error('Report exceeds '+limit+' KiB.')
    const Report=JSON.parse(await values.file.text())
    await collect(action,{ID:form.dataset.id,Report})
   }

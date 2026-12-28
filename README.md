@@ -95,6 +95,10 @@ For example, on the local CTFd network the application target can be:
 
 In **Collection → Sources**, choose **Service health check**, or send `{"Action":"register","Environment":"ctfd","Method":"health","Probe":"ctfd-web"}` to `POST /api/collection`. Run the environment once with `{"Action":"collect","Environment":"ctfd"}`. HTTP checks use a GET and record the status. TCP checks verify one configured port. Wiki publication follows the environment's inference settings.
 
+### Import the local CTFd lab inventory
+
+Service health checks measure availability. To add the containers and CTFd application accounts to the wiki, register an **Asset inventory upload** source in **CTFd Lab**, then download the CTFd inventory script from **Scripts and results**. Run it on the computer where the CTFd Podman containers are running, and upload the resulting JSON file. Rerun and upload it after container or user changes. The script uses the local CTFd admin login to read account names, roles, and status. The report contains no login credentials or email addresses. Dartex sends source summaries to inference and uses the uploaded facts to build the wiki pages.
+
 ## What the eight fixture plugins check
 
 | Source | Current scope |

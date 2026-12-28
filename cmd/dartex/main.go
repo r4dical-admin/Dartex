@@ -191,7 +191,7 @@ func (s *Server) available(id string) bool {
 func (s *Server) jobs() map[string]int {
 	jobs := map[string]int{}
 	for id := range s.configured {
-		if s.available(id) && !s.state.Registered[id].isHost() {
+		if s.available(id) && !s.state.Registered[id].uploadOnly() {
 			jobs[id] = s.generation[id]
 		}
 	}
@@ -271,6 +271,8 @@ func (s *Server) change(w http.ResponseWriter, r *http.Request) {
 				name, ok = "Host capacity", true
 			case serviceHealthPlugin:
 				name, ok = "Service health", true
+			case inventoryPlugin:
+				name, ok = "Asset inventory", true
 			}
 		}
 		if !ok {
@@ -442,7 +444,7 @@ func (s *Server) publish(env lab.Environment, summary string) (string, error) {
 		fmt.Fprintf(&body, "\n## Account access\n\napp-01 / report-reader → db-01 / orders-pg · SELECT daily_totals · %s\n", state.Access)
 	}
 	for _, p := range s.instances {
-		if p.Environment != env.ID || (s.state.Registered[p.ID].isHost() && state.Sources[p.ID].Observed == "") {
+		if p.Environment != env.ID || (s.state.Registered[p.ID].uploadOnly() && state.Sources[p.ID].Observed == "") {
 			continue
 		}
 		o := state.Sources[p.ID]
@@ -489,7 +491,7 @@ func (s *Server) publish(env lab.Environment, summary string) (string, error) {
 	var meta strings.Builder
 	fmt.Fprintf(&meta, "---\nenvironment: %s\nfacts: %s\npublished: %s\nevidence:\n", env.ID, semantic, state.LastRun)
 	for _, p := range s.instances {
-		if p.Environment != env.ID || (s.state.Registered[p.ID].isHost() && state.Sources[p.ID].Observed == "") {
+		if p.Environment != env.ID || (s.state.Registered[p.ID].uploadOnly() && state.Sources[p.ID].Observed == "") {
 			continue
 		}
 		fmt.Fprintf(&meta, "  %s: %s\n", p.ID, state.Sources[p.ID].Observed)

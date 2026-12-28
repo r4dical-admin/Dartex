@@ -88,14 +88,14 @@ function environments(){
  if(!id&&!single)return environmentList()
  const env=environment(id||state.Environments[0]?.ID)
  if(!env)return title('Environment unavailable','This environment is no longer configured.','<a class="btn" href="#environments">View environments</a>')
- const sources=instances(env.ID),hosts=hostsFor(sources),services=sources.filter(o=>!o.Host)
+ const sources=instances(env.ID),hosts=hostsFor(sources),services=sources.filter(o=>!o.Host&&!uploadOnly(state.Registered[o.ID]?.Method))
  const active=sources.filter(live).length
  const back=single?'':'<a class="back" href="#environments">‹ All environments</a>'
  const fixture=env.ID==='lab'||env.ID==='preview'
  const open=env.ID==='lab'?'<a class="btn" href="#map">View impact map</a>':env.ID==='preview'?'<a class="btn" href="http://127.0.0.1:8743/" target="_blank" rel="noopener">Open website</a>':
   '<a class="btn" href="#collection/sources/'+env.ID+'">Manage sources</a>'
  const controls='<div class="actions">'+open+
-  (operator()&&!fixture?actionButton('Run collection','collectEnvironment',env.ID,state.Running||!sources.some(o=>enabled(o)&&!['cron','manual'].includes(state.Registered[o.ID]?.Method))):'')+
+  (operator()&&!fixture?actionButton('Run collection','collectEnvironment',env.ID,state.Running||!sources.some(o=>enabled(o)&&!uploadOnly(state.Registered[o.ID]?.Method))):'')+
   (admin()?actionButton('Remove environment','removeEnvironment',env.ID,state.Running):'')+environmentAdmin()+'</div>'
  const serviceRows=services.map(o=>'<button data-evidence="'+o.ID+'"><b>'+esc(o.Name)+'<small>'+esc(o.Target)+'</small></b>'+status(o)+'</button>').join('')
  const coverage=badge(active+' of '+sources.length+' current',active===sources.length?'ok':'')

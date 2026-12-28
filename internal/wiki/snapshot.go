@@ -90,15 +90,17 @@ func (s Snapshot) PageIDs() []string {
 
 var inheritable = map[lab.Field]bool{lab.Auth: true, lab.Users: true, lab.Accounts: true, lab.Trust: true}
 
+var markdownLabel = strings.NewReplacer("\\", "\\\\", "[", "\\[", "]", "\\]", "<", "\\<", ">", "\\>")
+
 func (s Snapshot) Markdown(id string) string {
 	p := s.Pages[id]
 	var out strings.Builder
-	fmt.Fprintf(&out, "# %s\n\n%s\n", p.Title, p.Purpose)
+	fmt.Fprintf(&out, "# %s\n\n%s\n", markdownLabel.Replace(p.Title), p.Purpose)
 	if id == "overview" && s.Analysis != "" {
 		fmt.Fprintf(&out, "\n## Inference summary\n\n%s\n", s.Analysis)
 	}
 	if p.Parent != "" {
-		fmt.Fprintf(&out, "\nParent scope: [%s](%s)\n", s.Pages[p.Parent].Title, markdownLink(id, p.Parent))
+		fmt.Fprintf(&out, "\nParent scope: [%s](%s)\n", markdownLabel.Replace(s.Pages[p.Parent].Title), markdownLink(id, p.Parent))
 	}
 	for _, section := range s.Sections {
 		if id != "overview" {
@@ -107,7 +109,7 @@ func (s Snapshot) Markdown(id string) string {
 		fmt.Fprintf(&out, "\n## %s\n\n", section.Title)
 		for _, target := range s.PageIDs() {
 			if strings.HasPrefix(target, section.ID+"/") {
-				fmt.Fprintf(&out, "- [%s](%s)\n", s.Pages[target].Title, markdownLink(id, target))
+				fmt.Fprintf(&out, "- [%s](%s)\n", markdownLabel.Replace(s.Pages[target].Title), markdownLink(id, target))
 			}
 		}
 	}
@@ -128,7 +130,7 @@ func (s Snapshot) Markdown(id string) string {
 	if p.Parent != "" {
 		out.WriteString("\n## Inherited context\n\nParent configuration applies at its own scope. Confirm any effective access on this asset separately.\n")
 		for parent := p.Parent; parent != ""; parent = s.Pages[parent].Parent {
-			fmt.Fprintf(&out, "\n### [%s](%s)\n\n", s.Pages[parent].Title, markdownLink(id, parent))
+			fmt.Fprintf(&out, "\n### [%s](%s)\n\n", markdownLabel.Replace(s.Pages[parent].Title), markdownLink(id, parent))
 			for _, fact := range s.Pages[parent].Facts {
 				if inheritable[fact.Field] {
 					s.writeEvidence(&out, id, fact)
@@ -138,11 +140,11 @@ func (s Snapshot) Markdown(id string) string {
 	}
 	out.WriteString("\n## Related assets\n\n")
 	for _, link := range p.Links {
-		fmt.Fprintf(&out, "- %s [%s](%s)\n", link.Label, s.Pages[link.Target].Title, markdownLink(id, link.Target))
+		fmt.Fprintf(&out, "- %s [%s](%s)\n", link.Label, markdownLabel.Replace(s.Pages[link.Target].Title), markdownLink(id, link.Target))
 	}
 	for _, child := range s.PageIDs() {
 		if s.Pages[child].Parent == id && id != "overview" {
-			fmt.Fprintf(&out, "- Contains [%s](%s)\n", s.Pages[child].Title, markdownLink(id, child))
+			fmt.Fprintf(&out, "- Contains [%s](%s)\n", markdownLabel.Replace(s.Pages[child].Title), markdownLink(id, child))
 		}
 	}
 	out.WriteString("\n## Mitigation options\n\n")
@@ -156,7 +158,7 @@ func (s Snapshot) writeEvidence(out *strings.Builder, id string, entry Evidence)
 	source := s.Sources[entry.Source]
 	fmt.Fprintf(out, "- %s [%s · %s · %s]", entry.Text, source.Plugin, source.Status, source.Observed)
 	if entry.Link != "" {
-		fmt.Fprintf(out, " [%s](%s)", s.Pages[entry.Link].Title, markdownLink(id, entry.Link))
+		fmt.Fprintf(out, " [%s](%s)", markdownLabel.Replace(s.Pages[entry.Link].Title), markdownLink(id, entry.Link))
 	}
 	out.WriteByte('\n')
 }

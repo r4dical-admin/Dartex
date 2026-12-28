@@ -21,8 +21,9 @@ import (
 type Result struct {
 	Summary string
 	// Proof is a normalized observation for the named synthetic resource.
-	Proof bool
-	Facts []Fact
+	Proof     bool
+	Facts     []Fact
+	Inventory *InventorySnapshot `json:",omitempty"`
 }
 
 func result(summary string, proof bool, facts ...Fact) Result {

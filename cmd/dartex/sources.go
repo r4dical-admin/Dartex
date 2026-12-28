@@ -31,9 +31,12 @@ type Registration struct {
 
 func (r Registration) isHost() bool { return r.Method == "cron" || r.Method == "manual" }
 
+func (r Registration) uploadOnly() bool { return r.isHost() || r.Method == "inventory" }
+
 type Report struct {
 	ID, Disk, Memory string
 	At               time.Time
+	Inventory        *lab.InventorySnapshot
 }
 
 func (s *Server) syncRegistrations() {
@@ -161,6 +164,12 @@ func (s *Server) sourceAction(env lab.Environment, in action) (any, error) {
 			if _, exists := s.state.Plugins[o.PluginID]; !exists {
 				s.state.Plugins[o.PluginID] = true
 			}
+		case "inventory":
+			o.PluginID, o.Name, o.Host = inventoryPlugin, "Asset inventory", false
+			o.Source = "User and container inventory upload"
+			if _, exists := s.state.Plugins[o.PluginID]; !exists {
+				s.state.Plugins[o.PluginID] = true
+			}
 		default:
 			return nil, errors.New("Choose a supported source method.")
 		}
@@ -172,10 +181,10 @@ func (s *Server) sourceAction(env lab.Environment, in action) (any, error) {
 	id := in.ID
 	reg, ok := s.state.Registered[id]
 	o := s.state.Sources[id]
-	if !ok || !reg.isHost() || env.ID != o.Environment {
-		return nil, errors.New("Unknown host.")
+	if !ok || !reg.uploadOnly() || env.ID != o.Environment {
+		return nil, errors.New("Unknown report source.")
 	}
-	if in.Action == "revoke" {
+	if in.Action == "revoke" && reg.isHost() {
 		reg.TokenHash = ""
 		reg.Revoked = true
 		s.state.Registered[id] = reg
@@ -185,7 +194,7 @@ func (s *Server) sourceAction(env lab.Environment, in action) (any, error) {
 		return true, nil
 	}
 	if !s.available(id) {
-		return nil, errors.New("Resume this host and its plugin before continuing.")
+		return nil, errors.New("Resume this source and its plugin before continuing.")
 	}
 	if in.Action == "issue" && reg.Method == "cron" {
 		key := randomKey()
@@ -202,22 +211,36 @@ func (s *Server) sourceAction(env lab.Environment, in action) (any, error) {
 func (s *Server) accept(env lab.Environment, id string, v Report, trigger string) error {
 	reg := s.state.Registered[id]
 	o := s.state.Sources[id]
-	valid := func(value string) bool { return value == "ok" || value == "low" || value == "critical" }
-	if id != v.ID || !valid(v.Disk) || v.At.After(time.Now().Add(2*time.Minute)) || time.Since(v.At) > 24*time.Hour || !v.At.After(reg.Reported) {
-		return errors.New("Invalid, expired or duplicate report. Check the selected host and synchronize both clocks. Server time is " + now() + ".")
+	if id != v.ID || v.At.After(time.Now().Add(2*time.Minute)) || time.Since(v.At) > 24*time.Hour || !v.At.After(reg.Reported) {
+		return errors.New("Invalid, expired or duplicate report. Check the selected source and synchronize both clocks. Server time is " + now() + ".")
 	}
-	if v.Memory != "" {
-		if s.state.Analysis[env.ID].FollowUp != id || !valid(v.Memory) {
-			return errors.New("No matching memory check requested.")
+	if reg.Method == "inventory" {
+		if v.Disk != "" || v.Memory != "" {
+			return errors.New("Inventory reports only describe hosts and user accounts.")
 		}
-		reg.Memory = v.Memory
+		result, err := inventoryResult(v.Inventory)
+		if err != nil {
+			return err
+		}
+		o.Result = result
+	} else {
+		valid := func(value string) bool { return value == "ok" || value == "low" || value == "critical" }
+		if v.Inventory != nil || !valid(v.Disk) {
+			return errors.New("Enter a valid capacity report for this host.")
+		}
+		if v.Memory != "" {
+			if s.state.Analysis[env.ID].FollowUp != id || !valid(v.Memory) {
+				return errors.New("No matching memory check requested.")
+			}
+			reg.Memory = v.Memory
+		}
+		summary := "Disk space · " + v.Disk
+		if reg.Memory != "" {
+			summary += " · Last memory check · " + reg.Memory
+		}
+		o.Result = health("hosts/"+id, summary)
 	}
 	reg.Reported = v.At
-	summary := "Disk space · " + v.Disk
-	if reg.Memory != "" {
-		summary += " · Last memory check · " + reg.Memory
-	}
-	o.Result = health("hosts/"+id, summary)
 	o.Observed = v.At.UTC().Format(time.RFC3339Nano)
 	o.NeedsRefresh = false
 	o.Calls++
@@ -263,6 +286,9 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 //go:embed capacity.py
 var collector string
 
+//go:embed ctfd_inventory.py
+var inventoryCollector string
+
 func (s *Server) script(w http.ResponseWriter, r *http.Request) {
 	s.Lock()
 	defer s.Unlock()
@@ -271,11 +297,15 @@ func (s *Server) script(w http.ResponseWriter, r *http.Request) {
 	env := s.state.Sources[id].Environment
 	reg := s.state.Registered[id]
 	follow := r.URL.Query().Get("check") == "memory"
-	if (u.Role != "admin" && u.Role != "operator") || !u.allows(env) || !s.available(id) || !reg.isHost() || reg.Revoked || (follow && s.state.Analysis[env].FollowUp != id) {
+	if (u.Role != "admin" && u.Role != "operator") || !u.allows(env) || !s.available(id) || !reg.uploadOnly() || reg.Revoked || (reg.Method == "inventory" && follow) || (follow && s.state.Analysis[env].FollowUp != id) {
 		http.Error(w, "Check unavailable.", 403)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain")
 	w.Header().Set("Content-Disposition", "attachment; filename=dartex-"+id+".py")
+	if reg.Method == "inventory" {
+		fmt.Fprint(w, strings.ReplaceAll(inventoryCollector, "__SOURCE_ID__", id))
+		return
+	}
 	fmt.Fprint(w, strings.NewReplacer("__SOURCE_ID__", id, "__CHECK_MEMORY__", map[bool]string{true: "True", false: "False"}[follow], "__DIRECT__", map[bool]string{true: "True", false: "False"}[reg.Method == "cron" && !follow]).Replace(collector))
 }

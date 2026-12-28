@@ -107,6 +107,25 @@ try {
   await page.getByRole('button', {name: 'Example-DB Service health'}).waitFor()
   const db = Object.values((await state()).Sources).find(o => o.Target === 'Example-DB').ID
 
+  const { ID: inventory } = await post('collection', action('register', {Method: 'inventory', Target: 'Lab-inventory'}))
+  await page.goto(base + '/#collection/scripts/example')
+  await button('Refresh').click()
+  const report = {
+    ID: inventory,
+    At: (await page.request.get(base + '/api/health')).headers().date,
+    Inventory: {
+      Hosts: [{Name: 'fixture-container', Image: 'example/app:1', Status: 'running', Service: 'web'}],
+      Users: [{ID: '1', Name: 'Fixture Admin', Role: 'admin', Disabled: false}],
+      UserService: 'web',
+    },
+  }
+  report.At = new Date(report.At).toISOString()
+  await page.getByLabel('Report for Lab-inventory').setInputFiles({
+    name: 'report.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(report)),
+  })
+  await button('Upload result').click()
+  await waitFor(async () => (await state()).Sources[inventory].Result.Proof)
+
   await page.goto(base + '/#settings/inference')
   await page.getByLabel('Collection environment').selectOption('example')
   await page.getByLabel('Endpoint URL').fill(model)
@@ -119,12 +138,20 @@ try {
   await waitFor(async () => (await state()).Endpoints.example?.HeaderValue === 'example-gateway')
   await page.goto(base + '/#environments/example')
   await button('Run collection').click()
-  await waitFor(async () => !!(await state()).Revisions.example)
+  await waitFor(async () => {
+    const snapshot = await state()
+    return !!snapshot.Revisions.example && !snapshot.Running && !snapshot.Analysis.example.Pending?.length && snapshot.Sources[web].Result.Proof && snapshot.Sources[db].Result.Proof
+  })
   const collected = await state()
   assert.ok(collected.Sources[web].Result.Proof && collected.Sources[db].Result.Proof)
   const tree = await (await page.request.get(base + '/api/wiki-tree?environment=example')).json()
   assert.equal(tree.Pages['services/' + web].Title, 'Example-Web')
   assert.equal(tree.Pages['datastores/' + db].Title, 'Example-DB')
+  assert.equal(tree.Pages['hosts/' + inventory + '-fixture-container'].Title, 'fixture-container')
+  assert.equal(tree.Pages['users/' + inventory + '-1'].Title, 'Fixture Admin')
+  assert.ok(tree.Pages['services/' + web].Links.some(link => link.Target === 'hosts/' + inventory + '-fixture-container'))
+  assert.ok(tree.Pages['services/' + web].Links.some(link => link.Target === 'users/' + inventory + '-1'))
+  assert.equal(collected.Sources[inventory].Calls, 1)
   assert.equal(tree.Pages['hosts/app-01'], undefined)
 
   await post('collection', action('schedule', { Minutes: 60, Instances: [web] }))

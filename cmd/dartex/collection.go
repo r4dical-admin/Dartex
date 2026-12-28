@@ -288,7 +288,7 @@ type action struct {
 
 func (s *Server) collectionAction(w http.ResponseWriter, r *http.Request) {
 	var in action
-	if !decodeInput(w, r, &in, 16384) {
+	if !decodeInput(w, r, &in, maxInventoryReport+2048) {
 		return
 	}
 	s.Lock()
@@ -356,7 +356,7 @@ func (s *Server) collectionAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, instance := range in.Instances {
-			if !s.configured[instance] || s.state.Sources[instance].Environment != id || s.state.Registered[instance].isHost() {
+			if !s.configured[instance] || s.state.Sources[instance].Environment != id || s.state.Registered[instance].uploadOnly() {
 				http.Error(w, "Select eligible instances within this environment.", 400)
 				return
 			}
@@ -429,12 +429,21 @@ func (s *Server) collectionAction(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) buildTree(env lab.Environment, at string, sources []wiki.Source) wiki.Snapshot {
 	tree := wiki.Build(env, at, sources)
+	servicePages := map[string]string{}
 	for _, source := range sources {
-		registration, ok := s.state.Registered[source.ID]
-		if !ok {
+		reg, ok := s.state.Registered[source.ID]
+		if !ok || reg.Method == "inventory" {
 			continue
 		}
-		tree.AddInventory(source, registration.isHost(), registration.Section)
+		tree.AddInventory(source, reg.isHost(), reg.Section)
+		if reg.Method == "health" {
+			servicePages[reg.Probe] = reg.Section + "/" + source.ID
+		}
+	}
+	for _, source := range sources {
+		if snapshot := s.state.Sources[source.ID].Result.Inventory; snapshot != nil {
+			tree.AddAssetInventory(source, *snapshot, servicePages)
+		}
 	}
 	return tree
 }
