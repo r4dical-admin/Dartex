@@ -4,38 +4,68 @@ import (
 	"crypto/rand"
 	"dartex/internal/lab"
 	"encoding/hex"
-	"golang.org/x/crypto/bcrypt"
+	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/core"
 	"net/http"
 	"regexp"
 	"strings"
-	"time"
 )
 
 type User struct{ Name, Role, Environment, Hash string }
-type session struct {
-	Name  string
-	Until time.Time
+
+// Hash is populated only while importing the legacy state.
+const sessionCookie = "dartex_session"
+const sessionMaxAge = 8 * 60 * 60
+
+func randomKey() string {
+	var key [32]byte
+	rand.Read(key[:])
+	return hex.EncodeToString(key[:])
 }
 
-func randomKey() string { var key [32]byte; rand.Read(key[:]); return hex.EncodeToString(key[:]) }
+func accountByName(app core.App, name string) (*core.Record, error) {
+	return app.FindFirstRecordByFilter(accounts, "username = {:name}", dbx.Params{"name": name})
+}
+
+func accountView(record *core.Record) User {
+	return User{Name: record.GetString("username"), Role: record.GetString("role"), Environment: record.GetString("environment")}
+}
+
+func loadUsers(app core.App) (map[string]User, error) {
+	records, err := app.FindAllRecords(accounts)
+	if err != nil {
+		return nil, err
+	}
+	users := make(map[string]User, len(records))
+	for _, record := range records {
+		user := accountView(record)
+		users[user.Name] = user
+	}
+	return users, nil
+}
+
+func (s *Server) sessionAccount(r *http.Request) *core.Record {
+	cookie, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return nil
+	}
+	record, err := s.app.FindAuthRecordByToken(cookie.Value, core.TokenTypeAuth)
+	if err != nil || record.Collection().Name != accounts {
+		return nil
+	}
+	return record
+}
 
 func (s *Server) actor(r *http.Request) User {
 	if len(s.state.Users) == 0 {
 		return User{Name: "Local lab", Role: "admin"}
 	}
-	cookie, err := r.Cookie("dartex_session")
-	if err != nil {
-		return User{}
+	if record := s.sessionAccount(r); record != nil {
+		return accountView(record)
 	}
-	v := s.sessions[cookie.Value]
-	if time.Now().After(v.Until) {
-		delete(s.sessions, cookie.Value)
-		return User{}
-	}
-	u := s.state.Users[v.Name]
-	u.Hash = ""
-	return u
+	return User{}
 }
+
 func (u User) allows(id string) bool {
 	return u.Role != "" && (u.Environment == "" || u.Environment == id)
 }
@@ -138,48 +168,66 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-func (s *Server) startSession(w http.ResponseWriter, name string) {
-	key := randomKey()
-	for id, v := range s.sessions {
-		if time.Now().After(v.Until) {
-			delete(s.sessions, id)
-		}
-	}
-	s.sessions[key] = session{name, time.Now().Add(8 * time.Hour)}
-	http.SetCookie(w, &http.Cookie{Name: "dartex_session", Value: key, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 28800})
+func setSessionCookie(w http.ResponseWriter, token string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: maxAge})
 }
+
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Name, Password string }
 	if !decodeInput(w, r, &in, 1024) {
 		return
 	}
-	s.Lock()
-	u := s.state.Users[in.Name]
-	s.Unlock()
-	if bcrypt.CompareHashAndPassword([]byte(u.Hash), []byte(in.Password)) != nil {
-		http.Error(w, "Invalid username or password.", 401)
+	record, err := accountByName(s.app, in.Name)
+	if err != nil || !record.ValidatePassword(in.Password) {
+		http.Error(w, "Invalid username or password.", http.StatusUnauthorized)
 		return
 	}
-	s.Lock()
-	defer s.Unlock()
-	if s.state.Users[in.Name] != u {
-		http.Error(w, "Account changed.", 401)
+	token, err := record.NewAuthToken()
+	if err != nil {
+		http.Error(w, "Could not start session.", http.StatusInternalServerError)
 		return
 	}
-	s.startSession(w, u.Name)
+	setSessionCookie(w, token, sessionMaxAge)
 	jsonReply(w, true)
 }
+
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	s.Lock()
 	defer s.Unlock()
-	if c, err := r.Cookie("dartex_session"); err == nil {
-		delete(s.sessions, c.Value)
+	if record := s.sessionAccount(r); record != nil {
+		record.RefreshTokenKey()
+		if err := s.app.Save(record); err != nil {
+			http.Error(w, "Could not end session.", http.StatusInternalServerError)
+			return
+		}
 	}
-	http.SetCookie(w, &http.Cookie{Name: "dartex_session", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	setSessionCookie(w, "", -1)
 	jsonReply(w, true)
 }
 
 var accountName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._@-]{1,63}$")
+
+func setAccountFields(rec *core.Record, user User) {
+	rec.Set("username", user.Name)
+	rec.Set("role", user.Role)
+	rec.Set("environment", user.Environment)
+}
+
+func importAccounts(app core.App, legacy map[string]User) error {
+	collection, err := app.FindCollectionByNameOrId(accounts)
+	if err != nil {
+		return err
+	}
+	for _, user := range legacy {
+		rec := core.NewRecord(collection)
+		setAccountFields(rec, user)
+		rec.SetRaw(core.FieldNamePassword, &core.PasswordFieldValue{Hash: user.Hash})
+		if err := app.Save(rec); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func (s *Server) users(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Action, Name, Password, Role, Environment string }
@@ -190,57 +238,82 @@ func (s *Server) users(w http.ResponseWriter, r *http.Request) {
 	defer s.Unlock()
 	actor := s.actor(r)
 	if actor.Role != "admin" {
-		http.Error(w, "Admin required.", 403)
+		http.Error(w, "Admin required.", http.StatusForbidden)
 		return
 	}
-	old, exists := s.state.Users[in.Name]
+	_, exists := s.state.Users[in.Name]
 	first := len(s.state.Users) == 0
-	if in.Action == "remove" && exists && actor.Name != in.Name {
-		delete(s.state.Users, in.Name)
-		for key, v := range s.sessions {
-			if v.Name == in.Name {
-				delete(s.sessions, key)
-			}
-		}
-	} else if in.Action == "add" && !exists && accountName.MatchString(in.Name) && len(in.Password) >= 12 && len(in.Password) <= 72 {
-		if first && in.Role != "admin" {
-			http.Error(w, "Create an administrator first.", 400)
+	user := User{Name: in.Name, Role: in.Role, Environment: in.Environment}
+	switch in.Action {
+	case "remove":
+		if !exists || actor.Name == in.Name {
+			http.Error(w, "Select another account to remove.", http.StatusBadRequest)
 			return
 		}
-		switch in.Role {
+	case "add":
+		if exists || !accountName.MatchString(in.Name) || len(in.Password) < 12 || len(in.Password) > 71 {
+			http.Error(w, "Check the username and password length.", http.StatusBadRequest)
+			return
+		}
+		if first && user.Role != "admin" {
+			http.Error(w, "Create an administrator first.", http.StatusBadRequest)
+			return
+		}
+		switch user.Role {
 		case "admin":
-			in.Environment = ""
+			user.Environment = ""
 		case "operator", "editor", "viewer":
-			if _, valid := s.env(in.Environment); in.Environment != "" && !valid {
-				http.Error(w, "Unknown environment.", 400)
+			if _, valid := s.env(user.Environment); user.Environment != "" && !valid {
+				http.Error(w, "Unknown environment.", http.StatusBadRequest)
 				return
 			}
 		default:
-			http.Error(w, "Invalid role.", 400)
+			http.Error(w, "Invalid role.", http.StatusBadRequest)
 			return
 		}
-		hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
-		if err != nil {
-			http.Error(w, "Invalid password.", 400)
-			return
-		}
-		s.state.Users[in.Name] = User{in.Name, in.Role, in.Environment, string(hash)}
-	} else {
-		http.Error(w, "Check the username, password length and account selection. You cannot remove your own account.", 400)
+	default:
+		http.Error(w, "Unknown account operation.", http.StatusBadRequest)
 		return
 	}
+
+	before := s.state.Events
 	s.state.record(actor.Name + " · " + in.Action + " account · " + in.Name)
-	if s.save() != nil {
-		if exists {
-			s.state.Users[in.Name] = old
-		} else {
-			delete(s.state.Users, in.Name)
+	var firstToken string
+	err := s.commit(func(tx core.App) error {
+		if in.Action == "remove" {
+			rec, err := accountByName(tx, in.Name)
+			if err != nil {
+				return err
+			}
+			return tx.Delete(rec)
 		}
-		http.Error(w, "Storage unavailable.", 500)
+		collection, err := tx.FindCollectionByNameOrId(accounts)
+		if err != nil {
+			return err
+		}
+		rec := core.NewRecord(collection)
+		setAccountFields(rec, user)
+		rec.SetPassword(in.Password)
+		if err := tx.Save(rec); err != nil {
+			return err
+		}
+		if first {
+			firstToken, err = rec.NewAuthToken()
+		}
+		return err
+	})
+	if err != nil {
+		s.state.Events = before
+		http.Error(w, "Could not save the account.", http.StatusInternalServerError)
 		return
+	}
+	if in.Action == "remove" {
+		delete(s.state.Users, in.Name)
+	} else {
+		s.state.Users[in.Name] = user
 	}
 	if first {
-		s.startSession(w, in.Name)
+		setSessionCookie(w, firstToken, sessionMaxAge)
 	}
 	jsonReply(w, true)
 }

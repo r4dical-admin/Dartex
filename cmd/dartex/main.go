@@ -12,16 +12,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 	_ "github.com/pocketbase/pocketbase/migrations"
 )
@@ -48,7 +46,7 @@ type State struct {
 	Events                              []Event
 }
 type Server struct {
-	sessions       map[string]session
+	wikiDrafts     []wikiDraft
 	analyzing      string
 	analysisSerial int
 	cancelAnalysis context.CancelFunc
@@ -72,19 +70,16 @@ func (s *State) record(detail string) {
 }
 
 func (s *Server) load() error {
-	if _, err := s.app.DB().NewQuery("CREATE TABLE IF NOT EXISTS dartex_state (id INTEGER PRIMARY KEY, body TEXT NOT NULL)").Execute(); err != nil {
-		return err
-	}
-	var row struct{ Body string }
-	err := s.app.DB().NewQuery("SELECT coalesce((SELECT body FROM dartex_state WHERE id=1),'') AS body").One(&row)
+	restored, err := s.restoreRecords()
 	if err != nil {
 		return err
 	}
-	if row.Body == "" {
+	if !restored {
 		s.state = State{Enabled: true, Sources: map[string]Observation{}, Access: "Unknown", Incident: "Ready"}
 		s.state.record("Created the isolated reporting lab")
-	} else if err := json.Unmarshal([]byte(row.Body), &s.state); err != nil {
-		return err
+		if err := s.readLegacyState(); err != nil {
+			return err
+		}
 	}
 	if s.state.Plugins == nil {
 		// In the first beta a switch controlled the whole type. Preserve
@@ -132,15 +127,17 @@ func (s *Server) load() error {
 			s.state.Sources[id] = o
 		}
 	}
-	return s.save()
-}
-func (s *Server) save() error {
-	raw, err := json.Marshal(s.state)
-	if err != nil {
+	if restored {
+		return s.save()
+	}
+	if err := s.commit(s.importLegacy); err != nil {
 		return err
 	}
-	_, err = s.app.DB().NewQuery("INSERT OR REPLACE INTO dartex_state(id,body) VALUES (1,{:body})").Bind(dbx.Params{"body": string(raw)}).Execute()
-	return err
+	for key, user := range s.state.Users {
+		user.Hash = ""
+		s.state.Users[key] = user
+	}
+	return nil
 }
 func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
@@ -406,6 +403,7 @@ func (s *Server) mapLab(jobs map[string]int, trigger, schedule string) {
 		err = s.save()
 	}
 	if err != nil {
+		s.wikiDrafts = nil
 		log.Printf("could not publish snapshot (%T)", err)
 		json.Unmarshal(before, &s.state)
 		s.state.Stopped = true
@@ -416,32 +414,8 @@ func (s *Server) mapLab(jobs map[string]int, trigger, schedule string) {
 	}
 }
 
-// Preserve the original reporting repository and its revision IDs. The
-// environment comes from the closed registry, never from a request path.
-type wikiDir string
-
-func wikiFor(env lab.Environment) wikiDir {
-	if env.ID == "lab" {
-		return "/data/wiki"
-	}
-	return wikiDir("/data/wiki-" + env.ID)
-}
-func (wiki wikiDir) git(args ...string) (string, error) {
-	cmd := exec.Command("git", args...)
-	cmd.Dir = string(wiki)
-	out, err := cmd.Output()
-	return strings.TrimSpace(string(out)), err
-}
 func (s *Server) publish(env lab.Environment, summary string) (string, error) {
 	state := s.state
-	repository := wikiFor(env)
-	git := repository.git
-	if err := os.MkdirAll(string(repository), 0700); err != nil {
-		return "", err
-	}
-	if _, err := git("init", "-q"); err != nil {
-		return "", err
-	}
 	var sources []wiki.Source
 	var body strings.Builder
 	if env.ID == "lab" {
@@ -480,11 +454,15 @@ func (s *Server) publish(env lab.Environment, summary string) (string, error) {
 	}
 	semantic := fmt.Sprintf("%x", sha256.Sum256(append(facts, body.String()...)))
 	if rev := state.Revisions[env.ID]; rev != "" {
-		previous, err := git("show", rev+":index.md")
+		version, err := readWikiVersion(s.app, env.ID, rev)
 		if err != nil {
 			return "", err
 		}
-		if strings.Contains(previous, "facts: "+semantic+"\n") {
+		previous, err := s.readWikiFile(version, "index.md")
+		if err != nil {
+			return "", err
+		}
+		if bytes.Contains(previous, []byte("facts: "+semantic+"\n")) {
 			return rev, nil
 		}
 	}
@@ -502,36 +480,24 @@ func (s *Server) publish(env lab.Environment, summary string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir := string(repository)
-	if err := os.WriteFile(filepath.Join(dir, "wiki.json"), data, 0600); err != nil {
+	draft, err := s.draftWiki(env.ID, "Mapping "+state.LastRun)
+	if err != nil {
 		return "", err
 	}
-	paths := []string{"wiki.json", "index.md"}
-	index := meta.String() + "---\n" + snapshot.Markdown("overview") + body.String()
-	if err := os.WriteFile(filepath.Join(dir, "index.md"), []byte(index), 0600); err != nil {
-		return "", err
+	for name := range draft.Files {
+		if !strings.HasPrefix(name, "edits/") {
+			delete(draft.Files, name)
+		}
 	}
+	draft.addFile("wiki.json", data)
+	draft.addFile("index.md", []byte(meta.String()+"---\n"+snapshot.Markdown("overview")+body.String()))
 	for _, id := range snapshot.PageIDs() {
-		if id == "overview" {
-			continue
+		if id != "overview" {
+			draft.addFile(wikiPageFile(id), []byte(snapshot.Markdown(id)))
 		}
-		path := id + ".md"
-		full := filepath.Join(dir, path)
-		if err := os.MkdirAll(filepath.Dir(full), 0700); err != nil {
-			return "", err
-		}
-		if err := os.WriteFile(full, []byte(snapshot.Markdown(id)), 0600); err != nil {
-			return "", err
-		}
-		paths = append(paths, path)
 	}
-	if _, err := git(append([]string{"add", "--"}, paths...)...); err != nil {
-		return "", err
-	}
-	if _, err := git("-c", "user.name=Dartex", "-c", "user.email=beta@dartex.invalid", "commit", "-q", "--allow-empty", "-m", "Mapping "+state.LastRun); err != nil {
-		return "", err
-	}
-	return git("rev-parse", "HEAD")
+	s.wikiDrafts = append(s.wikiDrafts, draft)
+	return draft.ID, nil
 }
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	s.Lock()
@@ -540,50 +506,47 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	if id == "" {
 		id = "lab"
 	}
-	var repository wikiDir
-	for _, env := range s.environments {
-		if env.ID == id {
-			repository = wikiFor(env)
-			break
-		}
-	}
-	if repository == "" || !s.canUse(r, id) {
+	if _, exists := s.env(id); !exists || !s.canUse(r, id) {
 		http.NotFound(w, r)
 		return
 	}
-	git := repository.git
 	rev := s.state.Revisions[id]
 	if rev == "" {
 		http.Error(w, "Run mapping to publish the first wiki.", 404)
 		return
 	}
-	versions, err := git("log", "--format=%H %s", "-60", rev)
+	versions, err := s.wikiHistory(id, rev)
 	if err != nil {
-		http.Error(w, "History unavailable", 503)
+		http.Error(w, "History unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	if r.URL.Path == "/api/history" {
-		io.WriteString(w, versions)
+		io.WriteString(w, wikiRevisionText(versions))
 		return
 	}
+	version := versions[0]
 	if selected := r.URL.Query().Get("rev"); selected != "" {
-		allowed := false
-		for _, line := range strings.Split(versions, "\n") {
-			id, _, _ := strings.Cut(line, " ")
-			if id == selected {
-				allowed = true
+		found := false
+		for _, candidate := range versions {
+			if candidate.ID == selected {
+				version = candidate
+				found = true
+				break
 			}
 		}
-		if !allowed {
+		if !found {
 			http.NotFound(w, r)
 			return
 		}
-		rev = selected
 	}
 	if r.URL.Path == "/api/wiki-tree" {
-		data, err := repository.read(rev, "wiki.json")
-		if err != nil {
+		data, err := s.readWikiFile(version, "wiki.json")
+		if errors.Is(err, fs.ErrNotExist) {
 			http.NotFound(w, r)
+			return
+		}
+		if err != nil {
+			http.Error(w, "Wiki unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -594,13 +557,17 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	if page == "" {
 		page = "overview"
 	}
-	tree, err := repository.tree(rev)
+	tree, err := s.wikiTree(version)
 	if page != "overview" && (err != nil || tree.Pages[page].ID != page) {
 		http.NotFound(w, r)
 		return
 	}
 	file := wikiPageFile(page)
-	edit, editErr := repository.read(rev, editFile(page))
+	edit, editErr := s.readWikiFile(version, editFile(page))
+	if editErr != nil && !errors.Is(editErr, fs.ErrNotExist) {
+		http.Error(w, "Wiki unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	if r.URL.Query().Get("view") == "rendered-edit" {
 		if editErr != nil {
 			w.WriteHeader(http.StatusNoContent)
@@ -608,8 +575,8 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 		}
 		var rendered bytes.Buffer
 		var pinned string
-		if rev != s.state.Revisions[id] {
-			pinned = rev
+		if version.ID != rev {
+			pinned = version.ID
 		}
 		if err != nil || tree.RenderMarkdown(&rendered, edit, file, pinned) != nil {
 			http.Error(w, "Could not render the edited page.", http.StatusServiceUnavailable)
@@ -621,7 +588,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	}
 	data := edit
 	if editErr != nil || r.URL.Query().Get("view") == "collected" {
-		data, err = repository.read(rev, file)
+		data, err = s.readWikiFile(version, file)
 		if err != nil {
 			http.NotFound(w, r)
 			return
@@ -639,6 +606,12 @@ func main() {
 		log.Fatal(err)
 	}
 	defer app.ResetBootstrapState()
+	if app.Settings().S3.Enabled || app.Settings().Backups.S3.Enabled {
+		log.Fatal("Dartex requires local PocketBase file and backup storage")
+	}
+	if err := app.RunAppMigrations(); err != nil {
+		log.Fatal(err)
+	}
 	s := &Server{app: app, active: map[string]context.CancelFunc{}, generation: map[string]int{}}
 	if err := s.load(); err != nil {
 		log.Fatal(err)
@@ -690,7 +663,11 @@ func main() {
 		s.running = true
 		go s.mapLab(jobs, "Manual", "")
 	}
-	go s.scheduler(context.Background())
+	if err := app.Cron().Add("dartex-collection", "* * * * *", s.tick); err != nil {
+		log.Fatal(err)
+	}
+	app.Cron().Start()
+	s.tick()
 	log.Print("Dartex beta · local workspace · use at your own risk · see /license")
 	server := http.Server{Addr: ":8740", Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 12 * time.Second, WriteTimeout: 130 * time.Second}
 	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {

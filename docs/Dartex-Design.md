@@ -48,7 +48,7 @@ Use a provider-neutral model interface with local or remote endpoints selected p
 | Persistent path | Contents |
 |---|---|
 | `/data/pb_data` | PocketBase database, approvals, tasks and execution receipts |
-| `/data/wiki` | Private Git-backed Markdown, separated by environment |
+| `/data/pb_data/storage` | Protected Markdown and snapshot files referenced by per-environment wiki revision records |
 | `/data/samples` | Timestamped Markdown evidence with independent expiration |
 | `/data/plugins` | Locally generated and reviewed plugin releases |
 
@@ -56,7 +56,7 @@ Mount one named Docker volume or local host directory at `/data`. Keep credentia
 
 #### Serving Markdown through PocketBase
 
-Use a custom authenticated PocketBase route such as `GET /api/dartex/wiki/{environment}/{pageID}`. Resolve the stable page ID against the authorized revision index, verify membership and read the Markdown from Git. Apply the same checks to history, raw downloads and linked evidence. Never accept arbitrary filesystem paths. Keep the wiki and Git metadata outside public static directories.
+Use a custom authenticated PocketBase route such as `GET /api/dartex/wiki/{environment}/{pageID}`. Resolve the stable page ID against the authorized revision index, verify membership and read the Markdown from PocketBase file storage. Apply the same checks to history, raw downloads and linked evidence. Never accept arbitrary filesystem paths. Keep the wiki and Git metadata outside public static directories.
 
 Return Markdown plus revision and evidence metadata for the UI, or text/markdown for raw viewing. Render with raw HTML disabled, sanitize links and block remote embeds. Keep private responses out of shared caches. PocketBase serves the pages while Git preserves their history.
 
@@ -451,7 +451,7 @@ The checklist links the login to session verification, possible suspension of ne
 
 ### 9. PocketBase and consistency
 
-**Markdown owns durable environment knowledge. PocketBase owns operational state.** Store the full human-readable incident narrative in Markdown as well. Keep authorization records and execution receipts independent of editable narrative.
+**Markdown is the durable knowledge format. PocketBase stores operational records and the protected files for each wiki revision.** Store the full human-readable incident narrative in Markdown as well. Keep authorization records and execution receipts independent of editable narrative.
 
 | Collections | Key fields or constraints |
 |---|---|

@@ -83,7 +83,7 @@ function scriptView(id){
 }
 
 const credentials=mode=>`<label>Username<input required autocomplete="username" name="Name" minlength="2" maxlength="64"></label>
- <label>Password<input type="password" autocomplete="${mode}-password" name="Password" required minlength="12" maxlength="72"></label>`
+ <label>Password<input type="password" autocomplete="${mode}-password" name="Password" required minlength="12" maxlength="${mode==='new'?71:72}"></label>`
 function settingsPage(){
  const users=route()[1]==='users',id=activeEnv(),ep=state.Endpoints[id]
  const head=tabs('settings',{inference:'Inference',users:'Dartex users'},users?'users':'inference',!users)+
@@ -91,7 +91,7 @@ function settingsPage(){
  if(!admin())return head+`<div class="panel padded">Signed in as ${esc(state.Actor.Name)} · ${esc(state.Actor.Role)}. An administrator manages these settings.</div>`
  if(users)return head+`<div class="panel">${Object.values(state.Users).map(u=>`<div class="c-row"><b>${esc(u.Name)}</b><span>${esc(environment(u.Environment)?.Name||'All environments')}</span>${badge(u.Role)}${u.Name===state.Actor.Name?'You':actionButton('Remove','deleteUser',u.Name)}</div>`).join('')}
  <form class="c-form" data-form="add"><h2>${initialized()?'Add user':'Create the first administrator'}</h2>
- <p>${initialized()?'Operators can manage schedules, upload results and edit the wiki. Editors can edit the wiki. Viewers have read-only access.':'Creating this account turns on sign-in for the workspace.'} Use a password of 12–72 bytes.</p>${credentials('new')}
+ <p>${initialized()?'Operators can manage schedules, upload results and edit the wiki. Editors can edit the wiki. Viewers have read-only access.':'Creating this account turns on sign-in for the workspace.'} Use a password of 12–71 bytes.</p>${credentials('new')}
  ${initialized()?`<label>Role<select name="Role">${options({viewer:'Viewer',editor:'Editor',operator:'Operator',admin:'Administrator'})}</select></label><label>Environment (administrators have access to all)<select name="Environment">${envOptions()}<option value="">All environments</option></select></label>`:'<input type="hidden" name="Role" value="admin">'}
  ${submit(initialized()?'Add user':'Create administrator')}</form></div>`
  if(!initialized())return head+setup()

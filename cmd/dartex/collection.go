@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"crypto/sha256"
 	"dartex/internal/lab"
 	"dartex/internal/wiki"
@@ -13,6 +12,9 @@ import (
 	"slices"
 	"sort"
 	"time"
+
+	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/tools/types"
 )
 
 type Collection struct {
@@ -64,7 +66,6 @@ func (s *Server) initCollection() {
 	if c.Users == nil {
 		c.Users = map[string]User{}
 	}
-	s.sessions = map[string]session{}
 	s.syncRegistrations()
 	for _, env := range s.environments {
 		a, known := c.Analysis[env.ID]
@@ -248,30 +249,33 @@ func (s *Server) startSchedule(id string, at time.Time, trigger string) error {
 	return nil
 }
 
-func (s *Server) scheduler(ctx context.Context) {
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
+// PocketBase calls tick on the minute. Next keeps interval schedules
+// independent of wall-clock cron expressions, including after a restart.
+func (s *Server) tick() {
+	s.Lock()
+	defer s.Unlock()
+	if s.running || s.state.Stopped || !s.state.Enabled {
+		return
+	}
+	at := types.NowDateTime()
+	due, err := s.app.FindRecordsByFilter(schedules, "enabled = true && next != '' && next <= {:now}", "next", 0, 0, dbx.Params{"now": at.String()})
+	if err != nil {
+		s.app.Logger().Error("Could not read due Dartex schedules", "error", err)
+		return
+	}
+	for _, record := range due {
+		id := record.GetString("key")
+		if _, exists := s.env(id); !exists {
+			continue
+		}
+		if err := s.startSchedule(id, at.Time(), "Scheduled"); err != nil {
+			s.app.Logger().Error("Could not start a Dartex schedule", "environment", id, "error", err)
+		}
+		if s.running {
 			return
-		case at := <-ticker.C:
-			s.Lock()
-			if !s.running && !s.state.Stopped && s.state.Enabled {
-				for _, env := range s.environments {
-					sch := s.state.Schedules[env.ID]
-					if sch.Enabled && !sch.Next.After(at) {
-						s.startSchedule(env.ID, at.UTC(), "Scheduled")
-						if s.running {
-							break
-						}
-					}
-				}
-				s.analyzePending()
-			}
-			s.Unlock()
 		}
 	}
+	s.analyzePending()
 }
 
 type action struct {

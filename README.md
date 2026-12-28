@@ -28,7 +28,7 @@ cd Dartex
 
 ### Environments and plugin controls
 
-**Wiki** opens the environment library. Select **Reporting lab** and follow the links from Reports to its database role and order totals. Choose a Git revision to review the earlier state of any page. **Environments** opens the data flow directly for one environment. To try the list view, run `./scripts/lab start preview`, reload the console and run mapping. **Website preview** serves the static website on [port 8743](http://127.0.0.1:8743). Both environments have an `edge-01` host. Each has independent evidence and wiki revisions. Run `./scripts/lab stop preview` and reload to return to a single environment. These two commands recreate the console with the new selection and keep the data volume.
+**Wiki** opens the environment library. Select **Reporting lab** and follow the links from Reports to its database role and order totals. Choose a wiki revision to review the earlier state of any page. **Environments** opens the data flow directly for one environment. To try the list view, run `./scripts/lab start preview`, reload the console and run mapping. **Website preview** serves the static website on [port 8743](http://127.0.0.1:8743). Both environments have an `edge-01` host. Each has independent evidence and wiki revisions. Run `./scripts/lab stop preview` and reload to return to a single environment. These two commands recreate the console with the new selection and keep the data volume.
 
 **Collection → Plugins** keeps one row per type. Expand a row to see each instance’s environment, target, status, observation time and saved switch. The reporting lab has eight types and nine instances. Linux / SSH runs on both `app-01` and `edge-01`. The latter also runs NGINX. Preview adds a tenth instance of type NGINX.
 
@@ -49,9 +49,9 @@ Service names are `db`, `aws`, `kube`, `okta`, `cloudflare`, `sample`, `nginx`, 
 
 - **Local configuration and evidence** shows configured authentication, users and service accounts, recent activity, trust, scheduled jobs, services, software and access. Unknown fields show missing coverage. The lab has a limited SSH inventory activity log, a Kubernetes CronJob configured in suspended mode and scoped PostgreSQL role evidence.
 - **Inherited context** shows shared identity and trust facts from the environment and any intermediate scopes. Confirm applicability and local overrides before relying on a parent policy. An Okta group on the environment page establishes directory membership. SSH access still needs evidence on the host.
-- **Related assets** takes you to the pages for linked identities, consumers, services and datastores. **Mitigation options** records the expected impact and how to verify each change. The console uses collected facts and Git revisions for actual lab state.
+- **Related assets** takes you to the pages for linked identities, consumers, services and datastores. **Mitigation options** records the expected impact and how to verify each change. The console uses collected facts and stored revisions for actual lab state.
 
-Open the latest revision of a wiki page and select **Edit Markdown** to edit its raw text. **Read page** switches back to the saved page and keeps your draft. Saving creates a Git revision and preserves your edit across mapping runs. **Collected wiki evidence** shows what the plugins reported. To return to the generated page, load the collected Markdown in the editor and save it.
+Open the latest revision of a wiki page and select **Edit Markdown** to edit its raw text. **Read page** switches back to the saved page and keeps your draft. Saving creates a wiki revision and preserves your edit across mapping runs. **Collected wiki evidence** shows what the plugins reported. To return to the generated page, load the collected Markdown in the editor and save it.
 
 ## Where data lives
 
@@ -59,19 +59,23 @@ All application storage stays on local container volumes.
 
 | Volume | Contents |
 | --- | --- |
-| `dartex-data` | Embedded PocketBase at `/data/pb_data` for observations, settings, incident state and activity. Git-backed asset pages and a rendered wiki index at `/data/wiki` for reporting and `/data/wiki-preview` for website preview. |
+| `dartex-data` | Embedded PocketBase at `/data/pb_data` holds source records, observations, schedules, runs, reviews, settings and accounts. Protected file fields hold versioned Markdown and wiki snapshots under `/data/pb_data/storage`. |
 | `dartex-reports` | The sample application replaces `/reports/daily.txt` atomically on successful report requests. |
 | `dartex-pg` | Synthetic input rows and grants for the PostgreSQL exercise. |
 
 **AWS Emulator is an optional read-only inventory source.** The emulator collector permits an HTTPS bucket-list request to the fixed local emulator only and refuses redirects. An empty list is valid. The sample has no AWS credentials or SDK integration. Neither program creates buckets or uploads reports, state or backups. The emulator, SSH and Kubernetes fixtures use separate local volumes for their lab connection material. Keep those volumes private.
 
+### Upgrading an existing lab
+
+The first startup with the new console imports the older Dartex state and Git wiki history into PocketBase. Keep the full `dartex-data` volume during the upgrade. Wiki links, revision IDs, page edits, user passwords, and schedules carry over. Existing users sign in again to obtain a PocketBase session. The old state row and wiki directories remain on the volume as pre-upgrade copies. Back up the full volume, including `/data/pb_data/storage`, to preserve the new wiki revisions.
+
 ## Collection and Settings
 
-1. In **Settings → Dartex users**, create a local administrator. Sign-in then applies to everyone. A restart ends active sessions. Operators can manage schedules and upload reports. Editors can edit wiki pages. Viewers can read their assigned environment.
-2. Under **Collection → Scheduled collections**, select an environment, choose instances and save an interval. An empty selection includes every eligible server-side instance. **Run once** uses the same scope. The last 100 run records are local. Scheduled work continues without a model.
+1. In **Settings → Dartex users**, create a local administrator. Sign-in then applies to everyone. PocketBase manages eight-hour sessions that survive a restart. Signing out invalidates all sessions for that account. Operators can manage schedules and upload reports. Editors can edit wiki pages. Viewers can read their assigned environment.
+2. Under **Collection → Scheduled collections**, select an environment, choose instances and save an interval. An empty selection includes every eligible server-side instance. **Run once** uses the same scope. PocketBase cron checks for due collections every minute. The last 100 run records are local. Scheduled work continues without a model.
 3. Open **Settings → Inference** for that environment. Supply a full Chat Completions URL ending in `/chat/completions`, a model ID and timeout. **Test connection** sends a synthetic example. **Save endpoint** enables review of pending and future changes. To use a bearer key, supply `DARTEX_INFERENCE_URL` and `DARTEX_INFERENCE_KEY` in the launcher environment before creating the console, then select the server key option. The URL must match exactly. Use HTTPS. HTTP is accepted for a local model or an explicitly pinned development endpoint.
 4. In **Collection → Sources**, add a host. Under **Scripts and results**, download its Python 3 script. Run it without arguments and upload the JSON, or choose the default cron option and issue a reporting token. See [host setup, AWS roles and current limits](docs/COLLECTION.md#running-the-beta).
-5. Compare **Run history** with the wiki status. Unchanged observations skip model calls and commits. Changed observations remain pending until inference succeeds. Failures keep the prior wiki available and retry with backoff. A newer result can replace a pending change. Local Markdown edits survive publication. The original unconfigured manual lab exercise still renders synthetic examples offline.
+5. Compare **Run history** with the wiki status. Unchanged observations skip model calls and new wiki revisions. Changed observations remain pending until inference succeeds. Failures keep the prior wiki available and retry with backoff. A newer result can replace a pending change. Local Markdown edits survive publication. The original unconfigured manual lab exercise still renders synthetic examples offline.
 
 ## What the eight fixture plugins check
 

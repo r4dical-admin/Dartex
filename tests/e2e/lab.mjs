@@ -180,7 +180,7 @@ try{
  assert.equal(final.Sources.aws.Failure,'')
  assert.match(final.Sources.aws.Result.Summary,/0 buckets/)
  assert.equal((await run()).Revision,final.Revision)
- console.log('PASS: raw Markdown toggle, Git edits, conflict rejection, remapping and restore')
+ console.log('PASS: raw Markdown toggle, versioned wiki edits, conflict rejection, remapping and restore')
  await nav('Incidents')
  await page.locator('article [data-act="incident"]').waitFor()
  if(await button('Replay alert').count())await button('Replay alert').click()
@@ -202,7 +202,7 @@ try{
   await subject.selectOption('app')
  }
  assert.deepEqual(errors,[])
- console.log('PASS: local file with AWS offline, grant removal and restoration, Git history, incident exercise and mobile layout')
+ console.log('PASS: local file with AWS offline, grant removal and restoration, wiki history, incident exercise and mobile layout')
 }finally{
  if(editedWiki){
   const latest=await state()

@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"dartex/internal/lab"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -215,11 +216,14 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	env, _ := s.env(s.state.Sources[v.ID].Environment)
+	before, _ := json.Marshal(s.state)
 	if err := s.accept(env, v.ID, v, "Direct"); err != nil {
 		http.Error(w, err.Error(), 400)
 		return
 	}
 	if s.save() != nil {
+		s.state = State{}
+		json.Unmarshal(before, &s.state)
 		s.state.Stopped = true
 		http.Error(w, "Unable to save.", 500)
 		return

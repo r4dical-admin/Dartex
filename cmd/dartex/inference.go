@@ -141,6 +141,9 @@ func (s *Server) analyzePending() {
 				len(differences(a.Last, s.fingerprints(id))) != 0 || len(differences(a.Last, current.Last)) != 0 {
 				return
 			}
+			previous := current
+			previousRevisions := s.state.Revisions[id]
+			previousRuns, previousEvents := s.state.Runs, s.state.Events
 			current.LastAttempt = now()
 			run := Run{At: current.LastAttempt, Environment: id, Trigger: "Inference", Changes: current.Pending}
 			if err == nil {
@@ -166,6 +169,10 @@ func (s *Server) analyzePending() {
 			s.addRun(run)
 			s.state.record(env.Name + " · Inference · " + run.Outcome)
 			if s.save() != nil {
+				s.state.Analysis[id] = previous
+				s.state.Revisions[id] = previousRevisions
+				s.state.Revision = s.state.Revisions["lab"]
+				s.state.Runs, s.state.Events = previousRuns, previousEvents
 				s.state.Stopped = true
 			}
 		}()
