@@ -16,6 +16,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -51,14 +52,16 @@ type Server struct {
 	analysisSerial int
 	cancelAnalysis context.CancelFunc
 	sync.Mutex
-	app          *core.BaseApp
-	state        State
-	running      bool
-	active       map[string]context.CancelFunc
-	generation   map[string]int
-	environments []lab.Environment
-	instances    []lab.Instance
-	configured   map[string]bool
+	app           *core.BaseApp
+	state         State
+	running       bool
+	active        map[string]context.CancelFunc
+	generation    map[string]int
+	environments  []lab.Environment
+	catalog       map[string]environmentRecord
+	healthTargets map[string]healthTarget
+	instances     []lab.Instance
+	configured    map[string]bool
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
@@ -102,7 +105,8 @@ func (s *Server) load() error {
 			s.state.Plugins[id] = true
 		}
 	}
-	s.environments, s.instances = lab.Registry(os.Getenv("DARTEX_PREVIEW") == "1")
+	s.loadEnvironmentCatalog()
+	_, s.instances = lab.Registry(os.Getenv("DARTEX_PREVIEW") == "1")
 	s.configured = map[string]bool{}
 	for _, p := range s.instances {
 		if s.configured[p.ID] || lab.Plugins[p.PluginID] == "" {
@@ -161,13 +165,24 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) {
 	if !actor.allows(analyzing) {
 		analyzing = ""
 	}
+	archived := []lab.Environment{}
+	healthOptions := []healthTargetOption{}
+	if actor.Role == "admin" {
+		archived = s.listEnvironments(true)
+		for _, target := range s.healthTargets {
+			healthOptions = append(healthOptions, healthTargetOption{ID: target.ID, Name: target.Name})
+		}
+		slices.SortFunc(healthOptions, func(a, b healthTargetOption) int { return strings.Compare(a.ID, b.ID) })
+	}
 	json.NewEncoder(w).Encode(struct {
 		State
-		Actor        User
-		Analyzing    string
-		Running      bool
-		Environments []lab.Environment
-	}{view, actor, analyzing, s.running, s.visibleEnvironments(actor)})
+		Actor                User
+		Analyzing            string
+		Running              bool
+		Environments         []lab.Environment
+		ArchivedEnvironments []lab.Environment
+		HealthTargets        []healthTargetOption
+	}{view, actor, analyzing, s.running, s.visibleEnvironments(actor), archived, healthOptions})
 }
 func (s *Server) available(id string) bool {
 	o := s.state.Sources[id]
@@ -250,8 +265,13 @@ func (s *Server) change(w http.ResponseWriter, r *http.Request) {
 		s.state.record(label + onOff(input.Value))
 	case "plugin":
 		name, ok := lab.Plugins[input.ID]
-		if _, found := s.state.Plugins["capacity"]; found && input.ID == "capacity" {
-			name, ok = "Host capacity", true
+		if _, found := s.state.Plugins[input.ID]; found {
+			switch input.ID {
+			case "capacity":
+				name, ok = "Host capacity", true
+			case serviceHealthPlugin:
+				name, ok = "Service health", true
+			}
 		}
 		if !ok {
 			http.Error(w, "Unknown plugin", 404)
@@ -612,7 +632,11 @@ func main() {
 	if err := app.RunAppMigrations(); err != nil {
 		log.Fatal(err)
 	}
-	s := &Server{app: app, active: map[string]context.CancelFunc{}, generation: map[string]int{}}
+	targets, err := loadHealthTargets(os.Getenv("DARTEX_HEALTH_TARGETS"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	s := &Server{app: app, active: map[string]context.CancelFunc{}, generation: map[string]int{}, healthTargets: targets}
 	if err := s.load(); err != nil {
 		log.Fatal(err)
 	}
@@ -620,6 +644,7 @@ func main() {
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) { s.Lock(); defer s.Unlock(); s.snapshot(w, r) })
 	mux.HandleFunc("POST /api/control", s.change)
 	mux.HandleFunc("POST /api/collection", s.collectionAction)
+	mux.HandleFunc("POST /api/environments", s.manageEnvironment)
 	mux.HandleFunc("POST /api/users", s.users)
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.logout)

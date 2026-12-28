@@ -100,7 +100,7 @@ def start(names):
         if name=="console" and exists("container","dartex-preview"):
             options=["-e","DARTEX_PREVIEW=1"]
         if name=="console":
-            for key in ("DARTEX_INFERENCE_URL","DARTEX_INFERENCE_KEY","DARTEX_AWS_ROLE_ARN","DARTEX_AWS_REGION"):
+            for key in ("DARTEX_INFERENCE_URL","DARTEX_INFERENCE_KEY","DARTEX_AWS_ROLE_ARN","DARTEX_AWS_REGION","DARTEX_HEALTH_TARGETS"):
                 if os.getenv(key):
                     options.extend(["-e",key])
             if os.getenv("DARTEX_WEB_IDENTITY_FILE"):

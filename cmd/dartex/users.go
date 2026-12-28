@@ -129,7 +129,7 @@ func (s *Server) filterSnapshot(r *http.Request, v *State) User {
 		}
 	}
 	for _, run := range s.state.Runs {
-		if u.allows(run.Environment) {
+		if _, active := s.env(run.Environment); active && u.allows(run.Environment) {
 			v.Runs = append(v.Runs, run)
 		}
 	}

@@ -176,7 +176,7 @@ func (s *Server) complete(env lab.Environment, trigger string, failures []string
 			a.Status = "Analysis pending"
 		}
 		// Only the original, unconfigured manual lab exercise can render fixtures offline.
-		synthetic := trigger == "Manual" && len(s.state.Users) == 0 && len(s.state.Registered) == 0 && s.state.Schedules[id].Minutes == 0 &&
+		synthetic := (id == "lab" || id == "preview") && trigger == "Manual" && len(s.state.Users) == 0 && len(s.state.Registered) == 0 && s.state.Schedules[id].Minutes == 0 &&
 			s.state.Endpoints[id].URL == "" && len(s.state.Analysis[id].Pending) == 0 && a.Summary == ""
 		if synthetic {
 			if err := s.publishAnalyzed(env, &a, "", ""); err != nil {
@@ -279,11 +279,11 @@ func (s *Server) tick() {
 }
 
 type action struct {
-	Action, Environment, ID, Target, Method, RoleARN, Region string
-	Minutes                                                  int
-	Instances                                                []string
-	Endpoint                                                 Endpoint
-	Report                                                   *Report
+	Action, Environment, ID, Target, Method, RoleARN, Region, Probe string
+	Minutes                                                         int
+	Instances                                                       []string
+	Endpoint                                                        Endpoint
+	Report                                                          *Report
 }
 
 func (s *Server) collectionAction(w http.ResponseWriter, r *http.Request) {
@@ -299,7 +299,7 @@ func (s *Server) collectionAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := s.actor(r)
-	if u.Role != "admin" && !slices.Contains([]string{"pause", "resume", "run", "schedule", "remove", "upload", "retry"}, in.Action) {
+	if u.Role != "admin" && !slices.Contains([]string{"pause", "resume", "run", "collect", "schedule", "remove", "upload", "retry"}, in.Action) {
 		http.Error(w, "Administrator required.", 403)
 		return
 	}
@@ -320,6 +320,17 @@ func (s *Server) collectionAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		jsonReply(w, map[string]bool{"ok": true})
+		return
+	}
+	if in.Action == "collect" {
+		jobs := s.scheduledJobs(Schedule{Environment: env.ID})
+		if s.running || len(jobs) == 0 {
+			http.Error(w, "Collection is unavailable.", http.StatusConflict)
+			return
+		}
+		s.running = true
+		go s.mapLab(jobs, "Manual", "")
+		jsonReply(w, true)
 		return
 	}
 	if in.Action == "run" {
@@ -423,7 +434,7 @@ func (s *Server) buildTree(env lab.Environment, at string, sources []wiki.Source
 		if !ok {
 			continue
 		}
-		tree.AddInventory(source, registration.isHost())
+		tree.AddInventory(source, registration.isHost(), registration.Section)
 	}
 	return tree
 }

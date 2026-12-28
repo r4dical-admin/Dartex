@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"dartex/internal/lab"
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 )
@@ -23,6 +22,7 @@ type workspaceRecord struct {
 
 type environmentRecord struct {
 	Name, Description, Revision, Updated string
+	Archived                             bool
 }
 
 type pluginRecord struct{ Enabled bool }
@@ -54,12 +54,11 @@ func (s *Server) commit(extra func(core.App) error) error {
 	drafts := s.wikiDrafts
 	s.wikiDrafts = nil
 	state := s.state
-	catalog := map[string]environmentRecord{}
-	available, _ := lab.Registry(true)
-	for _, env := range available {
-		if env.ID == "lab" || s.configured["preview-nginx"] || state.Revisions[env.ID] != "" || state.Updated[env.ID] != "" {
-			catalog[env.ID] = environmentRecord{env.Name, env.Description, state.Revisions[env.ID], state.Updated[env.ID]}
-		}
+	catalog := make(map[string]environmentRecord, len(s.catalog))
+	for id, record := range s.catalog {
+		record.Revision = state.Revisions[id]
+		record.Updated = state.Updated[id]
+		catalog[id] = record
 	}
 	switches := make(map[string]pluginRecord, len(state.Plugins))
 	for id, enabled := range state.Plugins {
@@ -307,6 +306,7 @@ func (s *Server) restoreRecords() (bool, error) {
 		return false, err
 	}
 	s.state = state
+	s.catalog = catalog
 	return true, nil
 }
 

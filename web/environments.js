@@ -1,4 +1,4 @@
-// Environments and targets come from the active lab registry. Keep a host
+// Keep a host
 // lookup local to one environment even when another uses the same hostname.
 function hostsFor(sources){
  const hosts=new Map()
@@ -7,6 +7,25 @@ function hostsFor(sources){
   hosts.get(o.Target).push(o)
  }
  return [...hosts.entries()].sort(([a],[b])=>a.localeCompare(b))
+}
+function newEnvironment(){
+ show(`<h2>Add environment</h2>
+  <form class="c-form" data-form="newEnvironment">
+   <label>Name<input required name="Name" maxlength="100" placeholder="CTFd Lab"></label>
+   <label>Environment ID (optional)<input name="ID" maxlength="48" placeholder="ctfd"></label>
+   <label>Description<input name="Description" maxlength="500" placeholder="What is this environment used for?"></label>
+   ${submit('Create environment')}
+  </form>`)
+}
+function environmentAdmin(){
+ return admin()?actionButton('Add environment','newEnvironment'):''
+}
+function archivedEnvironments(){
+ if(!admin()||!state.ArchivedEnvironments?.length)return ''
+ const rows=state.ArchivedEnvironments.map(env=>
+  '<div class="bar"><div><b>'+esc(env.Name)+'</b><small> '+esc(env.ID)+'</small></div>'+
+  actionButton('Restore environment','restoreEnvironment',env.ID,state.Running)+'</div>').join('')
+ return '<details class="panel c-block"><summary class="padded">Removed environments</summary>'+rows+'</details>'
 }
 function environmentList(){
  const rows=state.Environments.map(e=>{
@@ -18,8 +37,8 @@ function environmentList(){
    '<span>'+badge(count+' of '+sources.length+' current',count===sources.length?'ok':'')+'<small>'+date(state.Updated[e.ID])+'</small></span>'+
    '<span class="chevron" aria-hidden="true"></span></a>'
  }).join('')
- return title('Environments','Choose an environment to see its data flow, hosts and collection coverage.')+
-  '<div class="panel">'+rows+'</div>'
+ return title('Environments','Choose an environment to see its sources and coverage.',environmentAdmin())+
+  '<div class="panel">'+(rows||'<p class="padded">No active environments.</p>')+'</div>'+archivedEnvironments()
 }
 function flowNode(name,meta,type,label,kind,ids){
  const start=ids?'<button data-evidence="'+ids+'"':'<div'
@@ -67,16 +86,25 @@ function hostInventory(hosts){
 function environments(){
  const id=route()[1],single=state.Environments.length===1
  if(!id&&!single)return environmentList()
- const env=environment(id||state.Environments[0].ID)
+ const env=environment(id||state.Environments[0]?.ID)
  if(!env)return title('Environment unavailable','This environment is no longer configured.','<a class="btn" href="#environments">View environments</a>')
  const sources=instances(env.ID),hosts=hostsFor(sources),services=sources.filter(o=>!o.Host)
  const active=sources.filter(live).length
  const back=single?'':'<a class="back" href="#environments">‹ All environments</a>'
- const open=env.ID==='lab'?'<a class="btn" href="#map">View impact map</a>':'<a class="btn" href="http://127.0.0.1:8743/" target="_blank" rel="noopener">Open website</a>'
+ const fixture=env.ID==='lab'||env.ID==='preview'
+ const open=env.ID==='lab'?'<a class="btn" href="#map">View impact map</a>':env.ID==='preview'?'<a class="btn" href="http://127.0.0.1:8743/" target="_blank" rel="noopener">Open website</a>':
+  '<a class="btn" href="#collection/sources/'+env.ID+'">Manage sources</a>'
+ const controls='<div class="actions">'+open+
+  (operator()&&!fixture?actionButton('Run collection','collectEnvironment',env.ID,state.Running||!sources.some(o=>enabled(o)&&!['cron','manual'].includes(state.Registered[o.ID]?.Method))):'')+
+  (admin()?actionButton('Remove environment','removeEnvironment',env.ID,state.Running):'')+environmentAdmin()+'</div>'
  const serviceRows=services.map(o=>'<button data-evidence="'+o.ID+'"><b>'+esc(o.Name)+'<small>'+esc(o.Target)+'</small></b>'+status(o)+'</button>').join('')
  const coverage=badge(active+' of '+sources.length+' current',active===sources.length?'ok':'')
- return back+title(esc(env.Name),esc(env.Description),open)+
-  '<section class="panel"><div class="bar"><h2>Data flow</h2><div class="flow-stats"><small>'+new Set(sources.map(o=>o.PluginID)).size+' plugin types · '+sources.length+' instances</small>'+coverage+'</div></div>'+
-  (env.ID==='lab'?reportingFlow():previewFlow())+'</section>'+
-  hostInventory(hosts)+(services.length?'<div class="heading minor"><h2>Connected services <span>'+services.length+'</span></h2><a href="#wiki/'+env.ID+'">Open wiki</a></div><div class="coverage">'+serviceRows+'</div>':'')
+ const flow=fixture?'<section class="panel"><div class="bar"><h2>Data flow</h2><div class="flow-stats"><small>'+new Set(sources.map(o=>o.PluginID)).size+' plugin types · '+sources.length+' instances</small>'+coverage+'</div></div>'+
+  (env.ID==='lab'?reportingFlow():previewFlow())+'</section>':
+  '<div class="panel"><div class="bar"><h2>Collection coverage</h2>'+coverage+'</div>'+
+  (sources.length?'':'<p class="padded">Add a source to start collecting evidence for this environment.</p>')+'</div>'
+ return back+title(esc(env.Name),esc(env.Description),controls)+flow+
+  (hosts.length||fixture?hostInventory(hosts):'')+
+  (services.length?'<div class="heading minor"><h2>Connected services <span>'+services.length+'</span></h2><a href="#wiki/'+env.ID+'">Open wiki</a></div><div class="coverage">'+serviceRows+'</div>':'')+
+  archivedEnvironments()
 }

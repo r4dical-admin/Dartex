@@ -45,6 +45,12 @@ cd Dartex
 
 Service names are `db`, `aws`, `kube`, `okta`, `cloudflare`, `sample`, `nginx`, `apache`, `console` and optional `preview`.
 
+### Manage environments
+
+Open **Environments → Add environment**. The ID appears in links and API requests. An administrator can **Remove environment** to hide it and pause its schedule. Restore it from **Removed environments** to recover its sources and wiki history. Schedules stay paused until an operator resumes them.
+
+The same actions are available to administrators at `POST /api/environments` with the `X-Dartex: lab` header and the Dartex session cookie. Use `{"Action":"create","Name":"CTFd Lab","ID":"ctfd","Description":"Local competition platform"}` to create an environment. Send `{"Action":"remove","ID":"ctfd"}` or `{"Action":"restore","ID":"ctfd"}` to change its status.
+
 ## Reading the wiki
 
 - **Local configuration and evidence** shows configured authentication, users and service accounts, recent activity, trust, scheduled jobs, services, software and access. Unknown fields show missing coverage. The lab has a limited SSH inventory activity log, a Kubernetes CronJob configured in suspended mode and scoped PostgreSQL role evidence.
@@ -77,6 +83,18 @@ The first startup with the new console imports the older Dartex state and Git wi
 4. In **Collection → Sources**, add a host. Under **Scripts and results**, download its Python 3 script. Run it without arguments and upload the JSON, or choose the default cron option and issue a reporting token. See [host setup, AWS roles and current limits](docs/COLLECTION.md#running-the-beta).
 5. Compare **Run history** with the wiki status. Unchanged observations skip model calls and new wiki revisions. Changed observations remain pending until inference succeeds. Failures keep the prior wiki available and retry with backoff. A newer result can replace a pending change. Local Markdown edits survive publication. The original unconfigured manual lab exercise still renders synthetic examples offline.
 
+### Collect service health
+
+A server operator can set `DARTEX_HEALTH_TARGETS` to a JSON array of approved service endpoints. The console must be on a network that can reach the targets. Each target has an `ID`, `Name`, `Kind` (`http` or `tcp`), `Address`, and wiki `Section` (`services` or `datastores`).
+
+For example, on the local CTFd network the application target can be:
+
+```json
+[{"ID":"ctfd-web","Name":"CTFd","Kind":"http","Address":"http://ctfd-web:8000/healthcheck","Section":"services"}]
+```
+
+In **Collection → Sources**, choose **Service health check**, or send `{"Action":"register","Environment":"ctfd","Method":"health","Probe":"ctfd-web"}` to `POST /api/collection`. Run the environment once with `{"Action":"collect","Environment":"ctfd"}`. HTTP checks use a GET and record the status. TCP checks verify one configured port. Wiki publication follows the environment's inference settings.
+
 ## What the eight fixture plugins check
 
 | Source | Current scope |
@@ -100,6 +118,7 @@ npm ci --prefix tests/e2e
 node tests/e2e/lab.mjs
 node tests/e2e/environments.mjs
 node tests/e2e/collection.mjs
+node tests/e2e/environment-management.mjs
 ```
 
 Run the original suites on a disposable, unconfigured lab before enabling sign-in. The collection suite launches a separate console on port 8745 and a deterministic inference fixture on the lab network. It never installs a real cron entry or contacts a live provider.

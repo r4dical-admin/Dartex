@@ -173,8 +173,11 @@ func markdownLink(from, to string) string {
 
 // AddInventory binds a validated registration to one stable page. Its health
 // check cannot contribute facts to other machines, users or scopes.
-func (s Snapshot) AddInventory(source Source, host bool) {
+func (s Snapshot) AddInventory(source Source, host bool, section string) {
 	kind, purpose := "network/", "Read-only inventory for a registered cloud source."
+	if section == "services" || section == "datastores" {
+		kind, purpose = section+"/", "Service availability measured by the configured health check."
+	}
 	if host {
 		kind, purpose = "hosts/", "Registered host reporting capacity health."
 	}

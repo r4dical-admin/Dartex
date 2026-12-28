@@ -24,6 +24,7 @@ import (
 
 type Registration struct {
 	Method, RoleARN, Region, TokenHash, Memory string
+	Probe, Section                             string
 	Issued, Revoked                            bool
 	Reported                                   time.Time
 }
@@ -36,10 +37,14 @@ type Report struct {
 }
 
 func (s *Server) syncRegistrations() {
-	_, s.instances = lab.Registry(os.Getenv("DARTEX_PREVIEW") == "1")
+	_, fixtures := lab.Registry(os.Getenv("DARTEX_PREVIEW") == "1")
+	s.instances = nil
 	s.configured = map[string]bool{}
-	for _, p := range s.instances {
-		s.configured[p.ID] = true
+	for _, p := range fixtures {
+		if _, active := s.env(p.Environment); active {
+			s.instances = append(s.instances, p)
+			s.configured[p.ID] = true
+		}
 	}
 	var ids []string
 	for id := range s.state.Registered {
@@ -53,8 +58,12 @@ func (s *Server) syncRegistrations() {
 		}
 		reg := s.state.Registered[id]
 		p := lab.Instance{ID: id, PluginID: o.PluginID, Target: o.Target, Environment: o.Environment, Source: o.Source, Host: o.Host}
-		if reg.Method == "aws" {
+		switch reg.Method {
+		case "aws":
 			p.Read = func(ctx context.Context) (lab.Result, error) { return cloudCount(ctx, id, reg) }
+		case "health":
+			target := s.healthTargets[reg.Probe]
+			p.Read = func(ctx context.Context) (lab.Result, error) { return target.read(ctx, reg.Section+"/"+id) }
 		}
 		s.configured[id] = true
 		s.instances = append(s.instances, p)
@@ -106,11 +115,23 @@ var targetPattern = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
 
 func (s *Server) sourceAction(env lab.Environment, in action) (any, error) {
 	if in.Action == "register" {
+		target := s.healthTargets[in.Probe]
+		if in.Method == "health" {
+			if target.ID == "" {
+				return nil, errors.New("Select an approved service health target.")
+			}
+			in.Target = target.Name
+			for id, reg := range s.state.Registered {
+				if reg.Probe == target.ID && s.state.Sources[id].Environment == env.ID {
+					return nil, errors.New("This service health target is already registered in this environment.")
+				}
+			}
+		}
 		if !targetPattern.MatchString(in.Target) {
 			return nil, errors.New("Use a short host name or label with letters, numbers, periods, hyphens or underscores.")
 		}
 		for _, o := range s.state.Sources {
-			if o.Environment == env.ID && strings.EqualFold(o.Target, in.Target) {
+			if o.Environment == env.ID && strings.EqualFold(o.Target, in.Target) && !(in.Method == "health" && s.state.Registered[o.ID].Method == "health") {
 				return nil, errors.New("This target already exists in this environment.")
 			}
 		}
@@ -133,6 +154,13 @@ func (s *Server) sourceAction(env lab.Environment, in action) (any, error) {
 			o.PluginID = "aws"
 			o.Name = "AWS"
 			o.Host = false
+		case "health":
+			reg.Probe, reg.Section = target.ID, target.Section
+			o.PluginID, o.Name, o.Host = serviceHealthPlugin, "Service health", false
+			o.Source = map[string]string{"http": "HTTP health check", "tcp": "TCP reachability"}[target.Kind]
+			if _, exists := s.state.Plugins[o.PluginID]; !exists {
+				s.state.Plugins[o.PluginID] = true
+			}
 		default:
 			return nil, errors.New("Choose a supported source method.")
 		}

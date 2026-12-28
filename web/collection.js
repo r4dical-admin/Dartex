@@ -20,7 +20,9 @@ function analysisNote(id){
 function collectionPage(){
  const items={sources:'Sources',plugins:'Plugins',scheduled:'Scheduled collections',scripts:'Scripts and results'}
  const page=route()[0]==='plugins'?'plugins':Object.hasOwn(items,route()[1])?route()[1]:'sources'
+ if(environment(route()[2]))selectedEnv=route()[2]
  const id=activeEnv()
+ if(!id)return title('Collection','Add an environment before configuring collection.','<a class="btn" href="#environments">Open Environments</a>')
  return tabs('collection',items,page,page!=='plugins')+({plugins,sources:sourceList,scheduled:scheduleView,scripts:scriptView})[page](id)
 }
 const setup=()=>'<div class="review"><span>Create a Dartex administrator before connecting a source or inference endpoint.</span><a href="#settings/users">Set up admin</a></div>'
@@ -36,10 +38,18 @@ function newSource(){
  show(`<h2>Add source</h2><form class="c-form" data-form="register">
  <p>${esc(environment(activeEnv()).Name)}</p>
  <label>Host or source name<input required name="Target" placeholder="reports-02" maxlength="81"></label>
- <label>Collection method<select name="Method">${options({cron:'Host cron job',manual:'Manual upload',aws:'AWS role with web identity'})}</select></label>
+ <label>Collection method<select name="Method">${options({cron:'Host cron job',manual:'Manual upload',aws:'AWS role with web identity',...(state.HealthTargets?.length?{health:'Service health check'}:{})})}</select></label>
  <div id="c-method"></div>${submit('Register source')}</form>`)
  const method=$('detail').querySelector('[name=Method]')
  method.onchange=()=>{
+  const target=$('detail').querySelector('[name=Target]')
+  target.disabled=method.value==='health'
+  target.closest('label').hidden=target.disabled
+  if(method.value==='health'){
+   $('c-method').innerHTML=`<label>Approved target<select name="Probe">${options(Object.fromEntries(state.HealthTargets.map(t=>[t.ID,t.Name])))}</select></label>
+   <p>Runs the read-only availability check configured for this service.</p>`
+   return
+  }
   $('c-method').innerHTML=method.value==='aws'?`<label>Role ARN<input name="RoleARN" required placeholder="arn:aws:iam::123456789012:role/inventory"></label><label>Region<input name="Region" required placeholder="us-east-1"></label><p>Uses the server’s approved workload identity to count S3 buckets. No writes to AWS.</p>`:method.value==='cron'?
  '<p>Install the disk health check locally as the host owner. The hourly job needs Python 3, crontab and an HTTPS report address. Your login credentials stay on the host.</p>':
  '<p>Download the disk health check, run it on the host, then upload the JSON file here.</p>'
@@ -94,6 +104,7 @@ function settingsPage(){
  <p>${initialized()?'Operators can manage schedules, upload results and edit the wiki. Editors can edit the wiki. Viewers have read-only access.':'Creating this account turns on sign-in for the workspace.'} Use a password of 12–71 bytes.</p>${credentials('new')}
  ${initialized()?`<label>Role<select name="Role">${options({viewer:'Viewer',editor:'Editor',operator:'Operator',admin:'Administrator'})}</select></label><label>Environment (administrators have access to all)<select name="Environment">${envOptions()}<option value="">All environments</option></select></label>`:'<input type="hidden" name="Role" value="admin">'}
  ${submit(initialized()?'Add user':'Create administrator')}</form></div>`
+ if(!id)return head+'<p>No active environments.</p>'
  if(!initialized())return head+setup()
  const a=state.Analysis[id]
  return head+analysisNote(id)+`<div class="panel"><form class="c-form" data-form="endpoint"><h2>Chat Completions endpoint</h2>
@@ -130,7 +141,11 @@ function errorMessage(err){
  }else notice(err.message)
 }
 document.addEventListener('change',e=>{
- if(e.target.id==='c-env'){selectedEnv=e.target.value;render()}
+ if(e.target.id==='c-env'){
+  selectedEnv=e.target.value
+  if(route()[0]==='collection'&&route()[2])history.replaceState(null,'','#collection/'+route()[1]+'/'+selectedEnv)
+  render()
+ }
 })
 document.addEventListener('input',e=>{
  const form=e.target.closest('[data-form]')
@@ -146,12 +161,17 @@ document.addEventListener('submit',async e=>{
  if(b)b.disabled=true
  try{
   if(action==='login'){await post('login',values)}
+  if(action==='newEnvironment'){
+   const env=await post('environments',{Action:'create',...values})
+   $('modal').close()
+   location.hash='environments/'+env.ID
+  }
   if(action==='add'){await post('users',{Action:'add',...values})}
   if(action==='schedule')await collect(action,{Minutes:Number(values.Minutes),Instances:data.getAll('Instances')})
   if(action==='register'){
    await collect(action,values)
    $('modal').close()
-   if(values.Method!=='aws')location.hash='collection/scripts'
+   if(['cron','manual'].includes(values.Method))location.hash='collection/scripts'
   }
   if(action==='upload'){
    if(values.file.size>1024)throw Error('Report exceeds 1 KiB.')
@@ -172,12 +192,19 @@ document.addEventListener('click',async e=>{
  if(!b)return
  const {action,id}=b.dataset
  if(action==='new')return newSource()
+ if(action==='newEnvironment')return newEnvironment()
+ if(action==='removeEnvironment'&&!confirm('Remove '+environment(id).Name+'? Collection will stop and its schedule will pause. You can restore the environment later.'))return
  if(['remove','deleteUser','revoke','disconnect'].includes(action)&&!confirm(b.textContent+' '+(state.Sources[id]?.Target||id||environment(activeEnv()).Name)+'?'))return
  if(action==='issue'&&state.Registered[id].Issued&&!confirm('Replace the existing token? Update the host to resume reporting.'))return
  b.disabled=true
  try{
   if(action==='logout'){await post('logout',{});signIn();return}
-  if(action==='deleteUser')await post('users',{Action:'remove',Name:id})
+  if(action==='removeEnvironment'||action==='restoreEnvironment'){
+   await post('environments',{Action:action==='removeEnvironment'?'remove':'restore',ID:id})
+   location.hash=action==='removeEnvironment'?'environments':'environments/'+id
+  }else if(action==='collectEnvironment'){
+   await collect('collect',{Environment:id})
+  }else if(action==='deleteUser')await post('users',{Action:'remove',Name:id})
   else if(action!=='refresh'){
    const result=await collect(action,{ID:id})
    if(result.Token)show(`<h2>Reporting token</h2><p>Copy this token now for ${esc(state.Sources[id].Target)}. Dartex keeps only its hash. Enter it at the installer prompt.</p><code id="issued-token">${esc(result.Token)}</code>`)

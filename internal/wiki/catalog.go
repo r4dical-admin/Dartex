@@ -83,6 +83,9 @@ func Catalog(env lab.Environment) map[string]Page {
 		return pages
 	}
 
+	if env.ID != "lab" {
+		return pages
+	}
 	add := func(p Page) { pages[p.ID] = p }
 	add(page("clusters/reporting-kubernetes", "Reporting Kubernetes", "Stores the reporting workload definition. The lab runs only its control plane.", overview,
 		option("Limit a compromised Kubernetes identity at its namespace.", "A change to shared bindings can interrupt controllers and scheduled workloads.", "Review the affected bindings and verify healthy API and workload access.")))
