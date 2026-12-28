@@ -25,6 +25,7 @@ const (
 func init() {
 	core.AppMigrations.Register(createCollections, nil, "2026122801_dartex_collections")
 	core.AppMigrations.Register(addEnvironmentManagement, nil, "2026122802_environment_management")
+	core.AppMigrations.Register(addInferenceHeader, nil, "2026122803_inference_header")
 }
 
 // Every collection is internal. The default nil API rules keep raw records,
@@ -113,5 +114,17 @@ func addEnvironmentManagement(app core.App) error {
 		return err
 	}
 	collection.Fields.Add(&core.TextField{Name: "probe"}, &core.TextField{Name: "section"})
+	return app.Save(collection)
+}
+
+func addInferenceHeader(app core.App) error {
+	collection, err := app.FindCollectionByNameOrId(endpoints)
+	if err != nil {
+		return err
+	}
+	collection.Fields.Add(
+		&core.TextField{Name: "headername", Max: 64},
+		&core.TextField{Name: "headervalue", Max: 1024},
+	)
 	return app.Save(collection)
 }

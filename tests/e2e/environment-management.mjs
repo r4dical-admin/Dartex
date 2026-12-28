@@ -20,7 +20,7 @@ http.createServer(async (request, response) => {
     response.end('OK')
     return
   }
-  if (request.url !== '/v1/chat/completions') {
+  if (request.url !== '/v1/chat/completions' || request.headers['cf-aig-gateway-id'] !== 'example-gateway') {
     response.writeHead(404).end()
     return
   }
@@ -107,7 +107,16 @@ try {
   await page.getByRole('button', {name: 'Example-DB Service health'}).waitFor()
   const db = Object.values((await state()).Sources).find(o => o.Target === 'Example-DB').ID
 
-  await post('collection', action('endpoint', { Endpoint: { URL: model, Model: 'fixture', Timeout: 10 } }))
+  await page.goto(base + '/#settings/inference')
+  await page.getByLabel('Collection environment').selectOption('example')
+  await page.getByLabel('Endpoint URL').fill(model)
+  await page.getByLabel('Model ID').fill('fixture')
+  await page.getByLabel('Custom header name').fill('cf-aig-gateway-id')
+  await page.getByLabel('Custom header value').fill('example-gateway')
+  await button('Test connection').click()
+  await page.getByText(/Connection verified/).waitFor()
+  await button('Save endpoint').click()
+  await waitFor(async () => (await state()).Endpoints.example?.HeaderValue === 'example-gateway')
   await page.goto(base + '/#environments/example')
   await button('Run collection').click()
   await waitFor(async () => !!(await state()).Revisions.example)
@@ -134,6 +143,8 @@ try {
   await page.getByRole('heading', { name: 'Example', exact: true }).waitFor()
   const restored = await state()
   assert.equal(restored.Revisions.example, collected.Revisions.example)
+  assert.equal(restored.Endpoints.example.HeaderName, 'cf-aig-gateway-id')
+  assert.equal(restored.Endpoints.example.HeaderValue, 'example-gateway')
   assert.equal(restored.Schedules.example.Enabled, false)
   assert.deepEqual(restored.Schedules.example.Instances, [web])
 

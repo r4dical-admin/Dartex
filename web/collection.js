@@ -112,6 +112,11 @@ function settingsPage(){
  <label>Endpoint URL<input required type="url" name="URL" placeholder="https://model.example/v1/chat/completions" value="${esc(ep?.URL||'')}"></label>
  <div class="c-pair"><label>Model ID<input name="Model" required maxlength="128" value="${esc(ep?.Model||'')}"></label>
  <label>Timeout in seconds<input type="number" min="2" max="120" name="Timeout" required value="${ep?.Timeout||30}"></label></div>
+ <div class="c-pair">
+  <label>Custom header name<input name="HeaderName" maxlength="64" placeholder="cf-aig-gateway-id" value="${esc(ep?.HeaderName||'')}"></label>
+  <label>Custom header value<input name="HeaderValue" maxlength="1024" placeholder="my-gateway" value="${esc(ep?.HeaderValue||'')}"></label>
+ </div>
+ <p>Optional. Use these fields for a gateway ID or other routing metadata.</p>
  <label><input type="checkbox" name="UseKey" ${ep?.UseKey?'checked':''}> Use the server’s DARTEX_INFERENCE_KEY</label>
  <p>Keys can only be sent to the URL pinned in DARTEX_INFERENCE_URL. The provider must support JSON responses.</p>
  <div class="actions"><button class="btn" value="test">Test connection</button>${submit('Save endpoint')}${ep?actionButton('Disconnect','disconnect'):''}${ep&&a?.Pending?.length?actionButton('Retry analysis','retry','',!!state.Analyzing):''}</div>

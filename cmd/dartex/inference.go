@@ -13,12 +13,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/net/http/httpguts"
 )
 
 type Endpoint struct {
-	URL, Model string
-	UseKey     bool
-	Timeout    int
+	URL, Model              string
+	HeaderName, HeaderValue string
+	UseKey                  bool
+	Timeout                 int
 }
 type change struct{ ID, Previous, Current string }
 type review struct {
@@ -43,6 +46,23 @@ func (ep Endpoint) validate() error {
 	if len(ep.Model) > 128 || strings.TrimSpace(ep.Model) == "" || ep.Timeout < 2 || ep.Timeout > 120 {
 		return errors.New("Supply a model ID and a timeout between 2 and 120 seconds.")
 	}
+	return ep.validateHeader()
+}
+
+func (ep Endpoint) validateHeader() error {
+	name, value := ep.HeaderName, ep.HeaderValue
+	if name == "" && value == "" {
+		return nil
+	}
+	if len(name) > 64 || len(value) > 1024 || strings.TrimSpace(value) == "" ||
+		!httpguts.ValidHeaderFieldName(name) || !httpguts.ValidHeaderFieldValue(value) {
+		return errors.New("Enter a valid HTTP header name and value, or leave both blank.")
+	}
+	switch http.CanonicalHeaderKey(name) {
+	case "Authorization", "Proxy-Authorization", "Cookie", "Content-Type", "Content-Length",
+		"Host", "Connection", "Proxy-Connection", "Keep-Alive", "Transfer-Encoding", "Te", "Trailer", "Upgrade", "Expect":
+		return errors.New("Choose a custom header that does not override authentication or HTTP framing.")
+	}
 	return nil
 }
 
@@ -61,6 +81,9 @@ func infer(ctx context.Context, ep Endpoint, changes []change) (review, error) {
 		return answer, errors.New("Invalid endpoint.")
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if ep.HeaderName != "" {
+		req.Header.Set(ep.HeaderName, ep.HeaderValue)
+	}
 	if ep.UseKey {
 		req.Header.Set("Authorization", "Bearer "+os.Getenv("DARTEX_INFERENCE_KEY"))
 	}
