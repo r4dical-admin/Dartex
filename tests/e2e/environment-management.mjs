@@ -154,12 +154,38 @@ try {
   assert.equal(collected.Sources[inventory].Calls, 1)
   assert.equal(tree.Pages['hosts/app-01'], undefined)
 
+  const edited = await post('wiki', {
+    Environment: 'example', Page: 'services/' + web, Revision: collected.Revisions.example,
+    Markdown: '# Example-Web\n\nThe service owner is the Moonstone team.',
+  })
+  await page.goto(base + '/#wiki')
+  await page.getByRole('searchbox', {name: 'Search all environments'}).fill('Moonstone')
+  await button('Search').click()
+  await page.getByRole('heading', {name: 'Wiki search results'}).waitFor()
+  await page.locator('.dw-matches').getByRole('link', {name: 'Example-Web', exact: true}).click()
+  await page.locator('.wiki-markdown').getByText(/Moonstone team/).waitFor()
+  const search = (query, context = page) => context.request.get(base + '/api/wiki-search?' + query)
+  const old = await search('environment=example&rev=' + collected.Revisions.example + '&q=moonstone')
+  assert.equal(old.status(), 200)
+  assert.deepEqual(await old.json(), [])
+  await post('users', {Action: 'add', Name: 'lab-viewer', Password: 'fixture-viewer-password', Role: 'viewer', Environment: 'lab'})
+  const viewer = await browser.newContext()
+  assert.equal((await search('q=moonstone', viewer)).status(), 401)
+  assert.ok((await viewer.request.post(base + '/api/login', {
+    data: {Name: 'lab-viewer', Password: 'fixture-viewer-password'}, headers,
+  })).ok())
+  assert.equal((await search('environment=example&q=moonstone', viewer)).status(), 404)
+  assert.deepEqual(await (await search('q=moonstone', viewer)).json(), [])
+  await viewer.close()
+
+  await page.goto(base + '/#environments/example')
   await post('collection', action('schedule', { Minutes: 60, Instances: [web] }))
   await remove()
   await page.getByText('Removed environments', { exact: true }).waitFor()
   assert.ok(!(await state()).Environments.some(environment => environment.ID === 'example'))
   assert.equal((await send('collection', action('collect'))).status(), 404)
   assert.equal((await page.request.get(base + '/api/wiki-tree?environment=example')).status(), 404)
+  assert.deepEqual(await (await search('q=moonstone')).json(), [])
 
   run('restart', '-t', '2', name + '-console')
   await waitFor(ready)
@@ -169,7 +195,7 @@ try {
   await button('Restore environment').click()
   await page.getByRole('heading', { name: 'Example', exact: true }).waitFor()
   const restored = await state()
-  assert.equal(restored.Revisions.example, collected.Revisions.example)
+  assert.equal(restored.Revisions.example, edited.Revision)
   assert.equal(restored.Endpoints.example.HeaderName, 'cf-aig-gateway-id')
   assert.equal(restored.Endpoints.example.HeaderValue, 'example-gateway')
   assert.equal(restored.Schedules.example.Enabled, false)

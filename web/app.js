@@ -189,9 +189,20 @@ async function wiki(seq){
  const selection=wikiReader.locationRoute()
  const content=$('content')
  const {id, page, revision}=selection
+ if(selection.search){
+  const query=new URLSearchParams({q:selection.search})
+  if(id)query.set('environment',id)
+  if(revision)query.set('rev',revision)
+  const results=await (await request('/api/wiki-search?'+query)).json()
+  if(seq!==sequence)return
+  content.innerHTML=wikiReader.searchResults(selection,environment(id)?.Name,results)
+  wikiReader.bindSearch(content)
+  return
+ }
  if(!id){
   content.innerHTML=state.Environments.length?wikiReader.root(state.Environments, 'Browse the evidence, dependencies and response options for each environment.'):
    title('Wiki','No active environments.', '<a class="btn" href="#environments">Open Environments</a>')
+  wikiReader.bindSearch(content)
   return
  }
  const env=environment(id)
@@ -216,7 +227,7 @@ async function wiki(seq){
   // Old revisions only have the original Markdown page.
   const legacy=await (await request('/api/wiki?'+query)).text()
   if(seq!==sequence)return
-  content.innerHTML='<a href="#wiki">Environments</a>'+title(esc(env.Name),'Archived single-page revision.')+
+  content.innerHTML='<a href="#wiki">Environments</a>'+title(esc(env.Name),'Archived single-page revision.')+wikiReader.searchForm({...selection,revision:rev},env.Name)+
    '<div class="panel"><div class="bar">'+versions+'</div><pre id="source">'+esc(legacy)+'</pre></div>'
  }else{
   if(!tree.ok)throw Error(await tree.text())
@@ -238,6 +249,7 @@ async function wiki(seq){
   if(!revision&&state.Analysis[id]?.Pending?.length)content.insertAdjacentHTML('afterbegin',analysisNote(id))
   if(mayEdit)wikiEditor.attach({id,page,rev,url:rawURL,edited})
  }
+ wikiReader.bindSearch(content)
  $('versions').onchange=()=>{location.hash=wikiReader.path(id,page,$('versions').value)}
  const editedMitigations=document.querySelector('.wiki-markdown #mitigation-options')
  if(selection.section==='mitigations'&&editedMitigations)editedMitigations.scrollIntoView({block:'start'})

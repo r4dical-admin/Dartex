@@ -675,6 +675,7 @@ func main() {
 	mux.HandleFunc("GET /api/wiki", s.history)
 	mux.HandleFunc("POST /api/wiki", s.editWiki)
 	mux.HandleFunc("GET /api/wiki-tree", s.history)
+	mux.HandleFunc("GET /api/wiki-search", s.searchWiki)
 	mux.HandleFunc("GET /license", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		http.ServeFile(w, r, "/LICENSE")
