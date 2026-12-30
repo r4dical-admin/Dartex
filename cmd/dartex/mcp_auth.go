@@ -38,14 +38,14 @@ func loadMCPConfig() (*mcpConfig, error) {
 	if resource == "" && issuer == "" && introspection == "" && clientID == "" && secretFile == "" {
 		return nil, nil
 	}
-	target, err := mcpURL(resource, true)
+	target, err := authURL(resource, true)
 	if err != nil || target.Path != mcpPath || target.EscapedPath() != mcpPath {
 		return nil, errors.New("DARTEX_MCP_URL must be an HTTPS /mcp endpoint or a loopback HTTP /mcp endpoint")
 	}
-	if _, err := mcpURL(issuer, false); err != nil {
+	if _, err := authURL(issuer, false); err != nil {
 		return nil, errors.New("DARTEX_MCP_ISSUER must be the HTTPS OAuth issuer")
 	}
-	if _, err := mcpURL(introspection, false); err != nil {
+	if _, err := authURL(introspection, false); err != nil {
 		return nil, errors.New("DARTEX_MCP_INTROSPECTION_URL must be an HTTPS endpoint")
 	}
 	if clientID == "" || secretFile == "" {
@@ -64,7 +64,7 @@ func loadMCPConfig() (*mcpConfig, error) {
 	}, nil
 }
 
-func mcpURL(raw string, allowLoopback bool) (*url.URL, error) {
+func authURL(raw string, allowLoopback bool) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return nil, err
@@ -72,7 +72,7 @@ func mcpURL(raw string, allowLoopback bool) (*url.URL, error) {
 	loopback := slices.Contains([]string{"localhost", "127.0.0.1", "::1"}, u.Hostname())
 	if u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
 		(u.Scheme != "https" && !(allowLoopback && loopback && u.Scheme == "http")) {
-		return nil, errors.New("invalid MCP URL")
+		return nil, errors.New("invalid authentication URL")
 	}
 	return u, nil
 }

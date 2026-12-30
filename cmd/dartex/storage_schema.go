@@ -28,6 +28,7 @@ func init() {
 	core.AppMigrations.Register(addEnvironmentManagement, nil, "2026122802_environment_management")
 	core.AppMigrations.Register(addInferenceHeader, nil, "2026122803_inference_header")
 	core.AppMigrations.Register(addMCPStorage, nil, "2026123001_mcp")
+	core.AppMigrations.Register(addConsoleSSO, nil, "2026123002_console_sso")
 }
 
 // Every collection is internal. The default nil API rules keep raw records,
@@ -143,4 +144,18 @@ func addMCPStorage(app core.App) error {
 	}
 	runs := baseCollection(mcpRuns, fields("Environment Asset Requested Finished Outcome", "", "", "Collectors Changes Failures Skipped Evidence"))
 	return app.Save(runs)
+}
+
+func addConsoleSSO(app core.App) error {
+	users, err := app.FindCollectionByNameOrId(accounts)
+	if err != nil {
+		return err
+	}
+	users.Fields.Add(
+		&core.TextField{Name: "ssoissuer", Max: 2048},
+		&core.TextField{Name: "ssosubject", Max: 255},
+		&core.BoolField{Name: "ssoonly"},
+	)
+	users.AddIndex(accounts+"_sso_identity", true, "ssoissuer, ssosubject", "ssosubject != ''")
+	return app.Save(users)
 }

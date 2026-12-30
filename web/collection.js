@@ -100,17 +100,24 @@ function scriptView(id){
 }
 
 const credentials=mode=>`<label>Username<input required autocomplete="username" name="Name" minlength="2" maxlength="64"></label>
- <label>Password<input type="password" autocomplete="${mode}-password" name="Password" required minlength="12" maxlength="${mode==='new'?71:72}"></label>`
+ <label data-password-field>Password<input type="password" autocomplete="${mode}-password" name="Password" required minlength="12" maxlength="${mode==='new'?71:72}"></label>`
 function settingsPage(){
  const users=route()[1]==='users',id=activeEnv(),ep=state.Endpoints[id]
  const head=tabs('settings',{inference:'Inference',users:'Dartex users'},users?'users':'inference',!users)+
  title(users?'Dartex users':'Inference',users?'Manage workspace access and environment permissions.':'Choose the model that reviews changes before wiki publication.',initialized()?actionButton('Sign out','logout'):'')
  if(!admin())return head+`<div class="panel padded">Signed in as ${esc(state.Actor.Name)} · ${esc(state.Actor.Role)}. An administrator manages these settings.</div>`
- if(users)return head+`<div class="panel">${Object.values(state.Users).map(u=>`<div class="c-row"><b>${esc(u.Name)}</b><span>${esc(environment(u.Environment)?.Name||'All environments')}</span>${badge(u.Role)}${u.Name===state.Actor.Name?'You':actionButton('Remove','deleteUser',u.Name)}</div>`).join('')}
+ if(users)return head+`<div class="panel">${Object.values(state.Users).map(u=>`<div class="c-row"><div><b>${esc(u.Name)}</b>${u.SSOOnly?' <small>SSO only</small>':u.SSOSubject&&u.SSOIssuer===state.SSOIssuer?' <small>SSO linked</small>':''}</div><span>${esc(environment(u.Environment)?.Name||'All environments')}</span>${badge(u.Role)}${u.Name===state.Actor.Name?'You':actionButton('Remove','deleteUser',u.Name)}</div>`).join('')}
  <form class="c-form" data-form="add"><h2>${initialized()?'Add user':'Create the first administrator'}</h2>
  <p>${initialized()?'Operators can manage schedules, upload results and edit the wiki. Editors can edit the wiki. Viewers have read-only access.':'Creating this account turns on sign-in for the workspace.'} Use a password of 12–71 bytes.</p>${credentials('new')}
  ${initialized()?`<label>Role<select name="Role">${options({viewer:'Viewer',editor:'Editor',operator:'Operator',admin:'Administrator'})}</select></label><label>Environment (administrators have access to all)<select name="Environment">${envOptions()}<option value="">All environments</option></select></label>`:'<input type="hidden" name="Role" value="admin">'}
- ${submit(initialized()?'Add user':'Create administrator')}</form></div>`
+ ${initialized()&&state.SSOIssuer?`<label>SSO subject<input name="Subject" maxlength="255" autocomplete="off"></label>
+ <label><input type="checkbox" name="SSOOnly"> Require SSO for this account</label>`:''}
+ ${submit(initialized()?'Add user':'Create administrator')}</form>
+ ${initialized()&&state.SSOIssuer?`<form class="c-form" data-form="bindSSO"><h2>Link an existing account to SSO</h2>
+ <label>Dartex account<select name="Name" required><option value="">Choose an account</option>${Object.values(state.Users).map(u=>`<option value="${esc(u.Name)}">${esc(u.Name)}</option>`).join('')}</select></label>
+ <label>Issuer subject<input name="Subject" maxlength="255" autocomplete="off"></label>
+ <p>Use the identity provider’s exact subject ID. Clear the subject to remove the link and end existing sessions for that account.</p>
+ ${submit('Save SSO identity')}</form>`:''}</div>`
  if(!id)return head+'<p>No active environments.</p>'
  if(!initialized())return head+setup()
  const a=state.Analysis[id]
@@ -136,7 +143,21 @@ function signIn(){
  $('modal').close()
  $('detail').replaceChildren()
  document.body.classList.add('signed-out')
- $('content').innerHTML=`<div class="panel"><form class="c-form" data-form="login"><h1>Sign in to Dartex</h1>${credentials('current')}${submit('Sign in')}</form></div>`
+ const url=new URL(location.href)
+ const ssoFailed=url.searchParams.has('sso_error')
+ if(ssoFailed){
+  url.searchParams.delete('sso_error')
+  history.replaceState(null,'',url)
+ }
+ $('content').innerHTML=`<div class="panel"><form class="c-form" data-form="login"><h1>Sign in to Dartex</h1>
+ ${ssoFailed?'<p role="alert">SSO sign-in failed. Check that your Dartex account is linked to the identity provider.</p>':''}
+ <a class="btn" id="sso-sign-in" hidden>Sign in with SSO</a>${credentials('current')}${submit('Sign in')}</form></div>`
+ const ssoLink=$('sso-sign-in')
+ fetch('/api/auth').then(res=>res.ok?res.json():null).then(methods=>{
+  if(!methods?.SSO||!ssoLink.isConnected)return
+  ssoLink.href='/auth/sso/start?'+new URLSearchParams({return:location.hash})
+  ssoLink.hidden=false
+ }).catch(()=>{})
 }
 function refreshWhenIdle(){
  if($('modal').open||document.querySelector('[data-dirty]')||document.querySelector('#wiki-edit-panel:not([hidden])')){
@@ -153,6 +174,16 @@ function errorMessage(err){
  }else notice(err.message)
 }
 document.addEventListener('change',e=>{
+ const form=e.target.closest('[data-form]')
+ if(form?.dataset.form==='add'&&e.target.name==='SSOOnly'){
+  form.querySelector('[data-password-field]').hidden=e.target.checked
+  form.elements.Password.disabled=e.target.checked
+  form.elements.Subject.required=e.target.checked
+ }
+ if(form?.dataset.form==='bindSSO'&&e.target.name==='Name'){
+  const user=state.Users[e.target.value]
+  form.elements.Subject.value=user?.SSOIssuer===state.SSOIssuer?user.SSOSubject||'':''
+ }
  if(e.target.id==='c-env'){
   selectedEnv=e.target.value
   if(route()[0]==='collection'&&route()[2])history.replaceState(null,'','#collection/'+route()[1]+'/'+selectedEnv)
@@ -178,7 +209,8 @@ document.addEventListener('submit',async e=>{
    $('modal').close()
    location.hash='environments/'+env.ID
   }
-  if(action==='add'){await post('users',{Action:'add',...values})}
+  if(action==='add'){await post('users',{Action:'add',...values,SSOOnly:data.has('SSOOnly')})}
+  if(action==='bindSSO'){await post('users',{Action:'bind-sso',...values})}
   if(action==='schedule')await collect(action,{Minutes:Number(values.Minutes),Instances:data.getAll('Instances')})
   if(action==='register'){
    await collect(action,values)

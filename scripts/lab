@@ -101,15 +101,17 @@ def start(names):
             options=["-e","DARTEX_PREVIEW=1"]
         if name=="console":
             for key in ("DARTEX_INFERENCE_URL","DARTEX_INFERENCE_KEY","DARTEX_AWS_ROLE_ARN","DARTEX_AWS_REGION","DARTEX_HEALTH_TARGETS","DARTEX_MARIADB_TARGETS",
-                        "DARTEX_MCP_URL","DARTEX_MCP_ISSUER","DARTEX_MCP_INTROSPECTION_URL","DARTEX_MCP_CLIENT_ID"):
+                        "DARTEX_MCP_URL","DARTEX_MCP_ISSUER","DARTEX_MCP_INTROSPECTION_URL","DARTEX_MCP_CLIENT_ID",
+                        "DARTEX_SSO_ISSUER","DARTEX_SSO_CONSOLE_URL","DARTEX_SSO_CLIENT_ID"):
                 if os.getenv(key):
                     options.extend(["-e",key])
             if os.getenv("DARTEX_WEB_IDENTITY_FILE"):
                 token=Path(os.environ["DARTEX_WEB_IDENTITY_FILE"]).resolve(strict=True)
                 options.extend(["-v",f"{token}:/run/dartex-identity:ro","-e","AWS_WEB_IDENTITY_TOKEN_FILE=/run/dartex-identity"])
-            if os.getenv("DARTEX_MCP_CLIENT_SECRET_FILE"):
-                secret=Path(os.environ["DARTEX_MCP_CLIENT_SECRET_FILE"]).resolve(strict=True)
-                options.extend(["-v",f"{secret}:/run/dartex-mcp-secret:ro","-e","DARTEX_MCP_CLIENT_SECRET_FILE=/run/dartex-mcp-secret"])
+            for key,name in (("DARTEX_MCP_CLIENT_SECRET_FILE","dartex-mcp-secret"),("DARTEX_SSO_CLIENT_SECRET_FILE","dartex-sso-secret")):
+                if os.getenv(key):
+                    secret=Path(os.environ[key]).resolve(strict=True)
+                    options.extend(["-v",f"{secret}:/run/{name}:ro","-e",f"{key}=/run/{name}"])
         run("run","-d","--name",container,"--network",network,"--network-alias",name,*options,*services[name])
         if name=="preview":
             wait_for("8743/","Dartex")

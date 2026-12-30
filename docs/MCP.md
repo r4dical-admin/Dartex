@@ -4,6 +4,8 @@ The console can serve an opt-in MCP endpoint for wiki evidence, collection cover
 
 ## Configure OAuth
 
+For browser sign-in using the same identity provider, see [Dartex console SSO](SSO.md).
+
 Register your MCP client with an OAuth issuer that supports authorization code with PKCE, discovery, resource-specific access tokens and [RFC 7662 introspection](https://www.rfc-editor.org/rfc/rfc7662). Separately configure an introspection client with permission to check Dartex access tokens. Dartex uses its client secret to authenticate to the issuer's introspection endpoint with HTTP Basic. The MCP user signs in through the issuer.
 
 | Container setting | Value |

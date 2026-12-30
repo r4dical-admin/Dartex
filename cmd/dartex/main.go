@@ -64,6 +64,7 @@ type Server struct {
 	instances      []lab.Instance
 	configured     map[string]bool
 	mcp            *mcpConfig
+	sso            *ssoConfig
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
@@ -170,7 +171,11 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) {
 	archived := []lab.Environment{}
 	healthOptions := []healthTargetOption{}
 	mariaDBOptions := []healthTargetOption{}
+	ssoIssuer := ""
 	if actor.Role == "admin" {
+		if s.sso != nil {
+			ssoIssuer = s.sso.issuer
+		}
 		archived = s.listEnvironments(true)
 		for _, target := range s.healthTargets {
 			healthOptions = append(healthOptions, healthTargetOption{ID: target.ID, Name: target.Name})
@@ -191,7 +196,8 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) {
 		ArchivedEnvironments []lab.Environment
 		HealthTargets        []healthTargetOption
 		MariaDBTargets       []healthTargetOption
-	}{view, actor, analyzing, s.running, s.visibleEnvironments(actor), archived, healthOptions, mariaDBOptions})
+		SSOIssuer            string
+	}{view, actor, analyzing, s.running, s.visibleEnvironments(actor), archived, healthOptions, mariaDBOptions, ssoIssuer})
 }
 func (s *Server) available(id string) bool {
 	o := s.state.Sources[id]
@@ -679,11 +685,15 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	mcpConfig, err := loadMCPConfig()
+	mcp, err := loadMCPConfig()
 	if err != nil {
 		log.Fatal(err)
 	}
-	s := &Server{app: app, active: map[string]context.CancelFunc{}, generation: map[string]int{}, healthTargets: targets, mariaDBTargets: databases, mcp: mcpConfig}
+	sso, err := loadSSOConfig()
+	if err != nil {
+		log.Fatal(err)
+	}
+	s := &Server{app: app, active: map[string]context.CancelFunc{}, generation: map[string]int{}, healthTargets: targets, mariaDBTargets: databases, mcp: mcp, sso: sso}
 	if err := s.load(); err != nil {
 		log.Fatal(err)
 	}
@@ -698,6 +708,11 @@ func main() {
 	mux.HandleFunc("POST /api/users", s.users)
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.logout)
+	mux.HandleFunc("GET /api/auth", func(w http.ResponseWriter, r *http.Request) {
+		jsonReply(w, map[string]bool{"SSO": s.sso.matches(r)})
+	})
+	mux.HandleFunc("GET "+ssoStartPath, s.startSSO)
+	mux.HandleFunc("GET "+ssoCallbackPath, s.finishSSO)
 	mux.HandleFunc("POST /api/report", s.report)
 	mux.HandleFunc("GET /api/script", s.script)
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
@@ -716,6 +731,10 @@ func main() {
 	})
 	mux.Handle("GET /", http.FileServerFS(web.Assets))
 	mcpHandler := s.mcpHandler()
+	port := os.Getenv("DARTEX_LOCAL_PORT")
+	if port == "" {
+		port = "8740"
+	}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
@@ -728,15 +747,26 @@ func main() {
 			}
 			return
 		}
-		port := os.Getenv("DARTEX_LOCAL_PORT")
-		if port == "" {
-			port = "8740"
-		}
-		if r.Host != "127.0.0.1:"+port && r.Host != "localhost:"+port {
+		local := r.Host == "127.0.0.1:"+port || r.Host == "localhost:"+port
+		ssoOrigin := s.sso.matches(r)
+		if !local && !ssoOrigin {
 			http.Error(w, "Local lab only", 403)
 			return
 		}
-		if r.Method == "POST" && r.URL.Path != "/api/report" && (r.Header.Get("X-Dartex") != "lab" || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "http://"+r.Host)) {
+		if !local {
+			s.Lock()
+			initialized := len(s.state.Users) > 0
+			s.Unlock()
+			if !initialized {
+				http.Error(w, "Create the first Dartex administrator locally.", 403)
+				return
+			}
+		}
+		origin := "http://" + r.Host
+		if ssoOrigin {
+			origin = s.sso.console.String()
+		}
+		if r.Method == "POST" && r.URL.Path != "/api/report" && (r.Header.Get("X-Dartex") != "lab" || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != origin)) {
 			http.Error(w, "Rejected origin", 403)
 			return
 		}

@@ -2,16 +2,23 @@ package main
 
 import (
 	"crypto/rand"
-	"dartex/internal/lab"
+	"database/sql"
 	"encoding/hex"
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
+	"errors"
 	"net/http"
 	"regexp"
 	"strings"
+
+	"dartex/internal/lab"
+	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/core"
 )
 
-type User struct{ Name, Role, Environment, Hash string }
+type User struct {
+	Name, Role, Environment, Hash string
+	SSOIssuer, SSOSubject         string `json:",omitempty"`
+	SSOOnly                       bool   `json:",omitempty"`
+}
 
 // Hash is populated only while importing the legacy state.
 const sessionCookie = "dartex_session"
@@ -28,7 +35,8 @@ func accountByName(app core.App, name string) (*core.Record, error) {
 }
 
 func accountView(record *core.Record) User {
-	return User{Name: record.GetString("username"), Role: record.GetString("role"), Environment: record.GetString("environment")}
+	return User{Name: record.GetString("username"), Role: record.GetString("role"), Environment: record.GetString("environment"),
+		SSOIssuer: record.GetString("ssoissuer"), SSOSubject: record.GetString("ssosubject"), SSOOnly: record.GetBool("ssoonly")}
 }
 
 func loadUsers(app core.App) (map[string]User, error) {
@@ -45,7 +53,8 @@ func loadUsers(app core.App) (map[string]User, error) {
 }
 
 func (s *Server) sessionAccount(r *http.Request) *core.Record {
-	cookie, err := r.Cookie(sessionCookie)
+	name, _ := s.sessionCookieMode(r)
+	cookie, err := r.Cookie(name)
 	if err != nil {
 		return nil
 	}
@@ -146,10 +155,11 @@ func (s *Server) filterSnapshot(r *http.Request, v *State) User {
 			v.Incident = ""
 		}
 	}
+	u.SSOIssuer, u.SSOSubject = "", ""
 	return u
 }
 func (s *Server) authorize(w http.ResponseWriter, r *http.Request) bool {
-	if !strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api/health" || r.URL.Path == "/api/login" || r.URL.Path == "/api/report" {
+	if !strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api/health" || r.URL.Path == "/api/auth" || r.URL.Path == "/api/login" || r.URL.Path == "/api/report" {
 		return true
 	}
 	s.Lock()
@@ -168,8 +178,17 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-func setSessionCookie(w http.ResponseWriter, token string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: maxAge})
+func (s *Server) sessionCookieMode(r *http.Request) (name string, secure bool) {
+	if s.sso.matches(r) && s.sso.console.Scheme == "https" {
+		return "__Host-" + sessionCookie, true
+	}
+	return sessionCookie, false
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, token string, maxAge int) {
+	name, secure := s.sessionCookieMode(r)
+	http.SetCookie(w, &http.Cookie{Name: name, Value: token, Path: "/", HttpOnly: true, Secure: secure,
+		SameSite: http.SameSiteStrictMode, MaxAge: maxAge})
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
@@ -178,7 +197,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	record, err := accountByName(s.app, in.Name)
-	if err != nil || !record.ValidatePassword(in.Password) {
+	if err != nil || record.GetBool("ssoonly") || !record.ValidatePassword(in.Password) {
 		http.Error(w, "Invalid username or password.", http.StatusUnauthorized)
 		return
 	}
@@ -187,7 +206,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not start session.", http.StatusInternalServerError)
 		return
 	}
-	setSessionCookie(w, token, sessionMaxAge)
+	s.setSessionCookie(w, r, token, sessionMaxAge)
 	jsonReply(w, true)
 }
 
@@ -201,7 +220,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	setSessionCookie(w, "", -1)
+	s.setSessionCookie(w, r, "", -1)
 	jsonReply(w, true)
 }
 
@@ -211,6 +230,9 @@ func setAccountFields(rec *core.Record, user User) {
 	rec.Set("username", user.Name)
 	rec.Set("role", user.Role)
 	rec.Set("environment", user.Environment)
+	rec.Set("ssoissuer", user.SSOIssuer)
+	rec.Set("ssosubject", user.SSOSubject)
+	rec.Set("ssoonly", user.SSOOnly)
 }
 
 func importAccounts(app core.App, legacy map[string]User) error {
@@ -230,7 +252,10 @@ func importAccounts(app core.App, legacy map[string]User) error {
 }
 
 func (s *Server) users(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Action, Name, Password, Role, Environment, Subject string }
+	var in struct {
+		Action, Name, Password, Role, Environment, Subject string
+		SSOOnly                                            bool
+	}
 	if !decodeInput(w, r, &in, 2048) {
 		return
 	}
@@ -242,6 +267,18 @@ func (s *Server) users(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, exists := s.state.Users[in.Name]
+	if in.Action == "bind-sso" {
+		if s.sso == nil || !exists || in.Subject != "" && !validSSOSubject(in.Subject) {
+			http.Error(w, "SSO is disabled, the account is unavailable, or the subject is invalid.", 400)
+			return
+		}
+		if err := s.bindSSOIdentity(in.Name, in.Subject, actor.Name); err != nil {
+			http.Error(w, "Could not save the SSO identity. A subject can belong to one account.", 409)
+			return
+		}
+		jsonReply(w, true)
+		return
+	}
 	if in.Action == "bind-mcp" {
 		if s.mcp == nil || !exists || len(in.Subject) > 255 || strings.TrimSpace(in.Subject) != in.Subject {
 			http.Error(w, "MCP is disabled, the account is unavailable, or the subject is invalid.", 400)
@@ -263,8 +300,26 @@ func (s *Server) users(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "add":
-		if exists || !accountName.MatchString(in.Name) || len(in.Password) < 12 || len(in.Password) > 71 {
-			http.Error(w, "Check the username and password length.", http.StatusBadRequest)
+		if exists || !accountName.MatchString(in.Name) {
+			http.Error(w, "Choose an available Dartex username.", http.StatusBadRequest)
+			return
+		}
+		if in.Subject != "" {
+			if s.sso == nil || !validSSOSubject(in.Subject) {
+				http.Error(w, "Configure SSO and supply the exact issuer subject.", http.StatusBadRequest)
+				return
+			}
+			user.SSOIssuer, user.SSOSubject = s.sso.issuer, in.Subject
+		}
+		if in.SSOOnly {
+			if first || user.SSOSubject == "" || in.Password != "" {
+				http.Error(w, "Create a local administrator first and supply an SSO subject for passwordless accounts.", http.StatusBadRequest)
+				return
+			}
+			user.SSOOnly = true
+			in.Password = randomKey()
+		} else if len(in.Password) < 12 || len(in.Password) > 71 {
+			http.Error(w, "Use a password of 12 to 71 bytes.", http.StatusBadRequest)
 			return
 		}
 		if first && user.Role != "admin" {
@@ -303,6 +358,9 @@ func (s *Server) users(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		if err := checkIdentityBinding(tx, user.Name, user.SSOIssuer, user.SSOSubject); err != nil {
+			return err
+		}
 		rec := core.NewRecord(collection)
 		setAccountFields(rec, user)
 		rec.SetPassword(in.Password)
@@ -316,6 +374,10 @@ func (s *Server) users(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		s.state.Events = before
+		if errors.Is(err, errIdentityInUse) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		http.Error(w, "Could not save the account.", http.StatusInternalServerError)
 		return
 	}
@@ -325,15 +387,51 @@ func (s *Server) users(w http.ResponseWriter, r *http.Request) {
 		s.state.Users[in.Name] = user
 	}
 	if first {
-		setSessionCookie(w, firstToken, sessionMaxAge)
+		s.setSessionCookie(w, r, firstToken, sessionMaxAge)
 	}
 	jsonReply(w, true)
+}
+
+func (s *Server) bindSSOIdentity(name, subject, administrator string) error {
+	user := s.state.Users[name]
+	issuer := ""
+	if subject != "" {
+		issuer = s.sso.issuer
+	}
+	if user.SSOIssuer == issuer && user.SSOSubject == subject {
+		return nil
+	}
+	user.SSOIssuer, user.SSOSubject = issuer, subject
+	before := s.state.Events
+	s.state.record(administrator + " · Updated console SSO identity for " + name)
+	err := s.commit(func(tx core.App) error {
+		if err := checkIdentityBinding(tx, name, issuer, subject); err != nil {
+			return err
+		}
+		record, err := accountByName(tx, name)
+		if err != nil {
+			return err
+		}
+		record.Set("ssoissuer", issuer)
+		record.Set("ssosubject", subject)
+		record.RefreshTokenKey()
+		return tx.Save(record)
+	})
+	if err != nil {
+		s.state.Events = before
+		return err
+	}
+	s.state.Users[name] = user
+	return nil
 }
 
 func (s *Server) bindMCPIdentity(name, subject, administrator string) error {
 	before := s.state.Events
 	s.state.record(administrator + " · Updated MCP identity for " + name)
 	err := s.commit(func(tx core.App) error {
+		if err := checkIdentityBinding(tx, name, s.mcp.issuer, subject); err != nil {
+			return err
+		}
 		record, err := accountByName(tx, name)
 		if err != nil {
 			return err
@@ -346,4 +444,22 @@ func (s *Server) bindMCPIdentity(name, subject, administrator string) error {
 		s.state.Events = before
 	}
 	return err
+}
+
+var errIdentityInUse = errors.New("this issuer subject already belongs to a different Dartex account")
+
+func checkIdentityBinding(app core.App, name, issuer, subject string) error {
+	if subject == "" {
+		return nil
+	}
+	_, err := app.FindFirstRecordByFilter(accounts,
+		"username != {:name} && ((ssoissuer = {:issuer} && ssosubject = {:subject}) || (mcpissuer = {:issuer} && mcpsubject = {:subject}))",
+		dbx.Params{"name": name, "issuer": issuer, "subject": subject})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return errIdentityInUse
 }
