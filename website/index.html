@@ -31,7 +31,7 @@
 <div class="eyebrow">The mapping loop</div>
 <h2>What depends on<br> this account?</h2>
 <p class="sub">Before you disable an account, you need to know what would stop working. Which app uses it? What does it read? Who relies on the result? Each answer guides the next check.</p>
-<p class="design-note"><strong>Architecture in development</strong><br>The beta runs a fixed set of read-only checks. The orchestrator, subagents and ad hoc script review are part of the <a href="https://github.com/r4dical-admin/Dartex/blob/main/docs/Dartex-Design.md#4-mapping-flow">mapping design</a>.</p>
+<p class="design-note"><strong>Architecture in development</strong><br>The beta runs configured read-only checks and accepts inventory reports. The orchestrator, subagents and ad hoc script review are part of the <a href="https://github.com/r4dical-admin/Dartex/blob/main/docs/Dartex-Design.md#4-mapping-flow">mapping design</a>.</p>
 </div>
 <ol class="loop">
 <li><h3>The orchestrator picks the next question</h3><p>It compares the approved inventory with the current map, then prioritizes missing facts that could change a response decision.</p></li>
@@ -47,20 +47,22 @@
 <p class="sub">Follow a request from a web route to an application, the account it uses and the data it can read. Each module answers a different question along the way.</p>
 <div class="modules">
 <article><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>
-<h3>Environments</h3><p>See how traffic and data move between hosts, apps and services. Check which parts of each environment have fresh evidence.</p></article>
+<h3>Environments</h3><p>Create an environment for each system you operate. See how traffic and data move through it, and check which assets have current evidence.</p></article>
 <article><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3v6m8-6v6M5 9h14v2a7 7 0 0 1-14 0zM12 18v4"/></svg>
-<h3>Plugins</h3><p>Collect evidence from eight sources. Run several plugins on one host or the same plugin on many hosts. Pause one instance, a plugin type or all collection.</p></article>
+<h3>Collection</h3><p>Run approved collectors on demand or on a schedule. Register several plugins on one host or one plugin on many hosts. Pause an instance, a plugin type or all collection.</p></article>
 <article><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14"/></svg>
-<h3>Environment wiki</h3><p>Start with an environment. Open a cluster, host, user, datastore or service to see its local configuration, inherited settings and mitigation options. Follow links to the evidence and dependencies.</p></article>
+<h3>Environment wiki</h3><p>Follow links between clusters, hosts, users, datastores, services and network assets. See local evidence, inherited settings and mitigation options. Edit the Markdown and revisit earlier revisions.</p></article>
 <article><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h5v5H4zM15 15h5v5h-5zM4 15h5v5H4zM6.5 9v6M9 6.5h8.5V15"/></svg>
-<h3>Impact map</h3><p>Start with a host, account, app or service. Trace direct and second-step effects, review access in reverse and identify dependent services.</p></article>
+<h3>Impact map</h3><p>Use the reporting lab’s verified access link to trace direct and second-step effects, review access in reverse and identify dependent services.</p></article>
 <article><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3zm0 6v5m0 2v1"/></svg>
 <h3>Incidents</h3><p>Work through a suspicious login. Compare the alert with current access, review the response checklist and record the investigation outcome.</p></article>
 <article><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>
-<h3>Activity</h3><p>Reconstruct the sequence of mapping runs, permission changes and responder decisions. See when a finding changed and when someone acted on it.</p></article>
+<h3>Activity</h3><p>Review collector runs, evidence changes and response decisions. Collection compares each result with the previous run. Configure an inference endpoint in Settings to review changes for wiki publication.</p></article>
 </div>
-<details class="sources"><summary>Eight collection sources</summary>
-<p>Linux / SSH, PostgreSQL, NGINX, Apache, Kubernetes, AWS, Cloudflare through MCP and Okta. The local beta uses AWS Emulator for read-only inventory, a Cloudflare MCP fixture and an Okta emulator.</p></details>
+<details class="sources"><summary>Collectors in the beta</summary>
+<p>The reporting lab exercises Linux / SSH, PostgreSQL, NGINX, Apache, Kubernetes, AWS, Cloudflare through MCP and Okta.</p>
+<p>For your own environment, register HTTP or TCP health checks, upload host and application-account inventory, or collect MariaDB server metadata and schema counts with a dedicated login. Pair a TCP check and a MariaDB collector on one datastore page.</p>
+<p><a href="https://github.com/r4dical-admin/Dartex/blob/main/docs/COLLECTION.md#running-the-beta">Collection and inference setup</a></p></details>
 </div></section>
 
 <section id="response" class="light"><div class="wrap split">
@@ -81,5 +83,5 @@
 </main>
 <footer id="start"><div class="wrap"><div class="row"><a class="wordmark" href="#home"><i></i>Dartex</a><a href="https://github.com/r4dical-admin/Dartex#quickstart">Installation guide</a><a href="https://polyformproject.org/licenses/internal-use/1.0.0">PolyForm Internal Use 1.0.0</a></div>
 <p><strong>Beta software. Use at your own risk.</strong> Dartex is provided as is, without warranty. To the fullest extent allowed by law, the licensor accepts no liability or responsibility for use of the software or resulting loss or damage.</p>
-<p>Source available for internal use under the license linked above. The beta uses a synthetic lab.</p></div></footer>
+<p>Source available for internal use under the license linked above. The public lab wiki contains synthetic examples.</p></div></footer>
 </body></html>

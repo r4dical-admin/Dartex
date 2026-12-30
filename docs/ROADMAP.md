@@ -4,7 +4,9 @@ The [Dartex 0.5 specification](Dartex-Design.md) defines the release scope. Each
 
 ## Local beta
 
-The [runnable lab](../README.md#quickstart) covers parts of milestones 1–3. It includes an environment overview, eight plugin types with per-target instances, global and individual controls, emergency stop, a verified reporting account link, three impact views of that link, local PocketBase state, per-environment wiki revisions in PocketBase and a synthetic incident exercise. The browser suites exercise the reporting lab alone and with a second website fixture. The first Collection and Settings implementation adds account roles, local change tracking, scheduled checks, capacity reports and inference-gated wiki publication. The generalized graph, wider integrations, notifications and execution workflow remain planned.
+The [runnable lab](../README.md#quickstart) covers parts of milestones 1–3. It includes eight reporting lab plugin types with per-target instances, global and individual controls, emergency stop, a verified reporting account link, three impact views of that link and a synthetic incident exercise. The local console supports creating, archiving and restoring environments, with linked wiki pages and revision history in PocketBase.
+
+[Collection and Settings](COLLECTION.md#running-the-beta) adds account roles, scheduled checks, local change tracking and inference review of changes before wiki publication. Registered environments support HTTP and TCP health checks, MariaDB schema metadata, host capacity reports, CTFd inventory uploads and a deployment-approved AWS role. The generalized graph, wider integrations, notifications and execution workflow remain planned.
 
 ## V1
 

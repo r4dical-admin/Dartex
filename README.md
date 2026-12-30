@@ -97,15 +97,17 @@ In **Collection → Sources**, choose **Service health check**, or send `{"Actio
 
 ### Collect MariaDB metadata
 
-Set `DARTEX_MARIADB_TARGETS` on the console to publish an approved target. In **Collection → Sources**, select **MariaDB** and choose the target. It can run on demand or on the environment schedule. Use the same target ID as a datastore health check to keep both readings on one wiki page.
+Set `DARTEX_MARIADB_TARGETS` when creating the console container to configure an approved target. In **Collection → Sources**, select **MariaDB** and choose the target. It can run on demand or on the environment schedule. Use the same target ID as a datastore health check in that environment to keep both readings on one wiki page.
 
 ```json
 [{"ID":"ctfd-db","Name":"MariaDB","Address":"ctfd-db:3306","Schema":"ctfd","Username":"dartex_ctfd_inventory","PasswordEnv":"DARTEX_MARIADB_CTFD_PASSWORD","PrivateNetwork":true,"MetadataView":true}]
 ```
 
-Inject the password named by `PasswordEnv` separately using a container secret. Use the default verified TLS connection for remote servers. The example uses `PrivateNetwork` for the isolated local Podman network. The collector reads server version, login, transport settings, and schema object counts in a read-only SQL transaction.
+Inject the password named by `PasswordEnv` separately using a container secret. The default connection verifies TLS. Reserve `PrivateNetwork` for trusted, isolated networks such as the local Podman network in this example. The collector uses a read-only SQL transaction to read the server version, authenticated login, secure transport policy, and counts of base tables and views. It only queries server and schema metadata.
 
 For CTFd, apply the [metadata view](deploy/mariadb-ctfd-inventory.sql) as a database administrator. Grant the dedicated inventory user `SELECT` on `dartex_inventory.schema_counts` only. With `MetadataView` omitted, Dartex counts the objects already visible to the collector. An unavailable schema is shown as missing coverage.
+
+To register through the API, send `{"Action":"register","Environment":"ctfd","Method":"mariadb","Probe":"ctfd-db"}` to `POST /api/collection` using the Dartex admin session and the `X-Dartex: lab` header. Check **Run history** for the result and the environment wiki for the published datastore page.
 
 ### Import the local CTFd lab inventory
 
@@ -127,7 +129,7 @@ The map verifies one durable cross-host relationship using the application ident
 
 ## Tests
 
-Run the browser suite against the running lab, with every collector enabled, emergency stop off and the sample grant restored. It uses Node.js 22+, npm and an installed Google Chrome.
+The browser suites use Node.js 22+, npm and an installed Google Chrome. Start the reporting lab with every collector enabled, emergency stop off and the sample grant restored for the reporting and environments suites.
 
 ```sh
 npm ci --prefix tests/e2e
@@ -139,6 +141,8 @@ node tests/e2e/mariadb.mjs
 ```
 
 Run the original suites on a disposable, unconfigured lab before enabling sign-in. The collection suite launches a separate console on port 8745 and a deterministic inference fixture on the lab network. It never installs a real cron entry or contacts a live provider.
+
+The MariaDB suite starts a disposable MariaDB instance and Dartex console on port 8748 with a deterministic inference fixture. It checks metadata collection, the collector login's access boundary and publication to a shared datastore page. See the [coverage matrix](docs/TESTING.md#executable-coverage) for the full suite list.
 
 Start with only the reporting environment for the environments suite. It restarts the proxy and console, adds and removes the preview, and verifies instance controls, host grouping, partial outages and wiki isolation. With all nine reporting instances healthy, `node tests/e2e/screenshots.mjs` refreshes the screenshots and checks the website. Run `node tests/e2e/screenshots.mjs --website-only` to check just the homepage and lab wiki without starting the containers.
 
