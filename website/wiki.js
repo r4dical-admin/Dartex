@@ -20,7 +20,13 @@ function searchContext(tree, page, children) {
       if (inheritedFields.has(fact.Field)) addFact(fact)
     }
   }
-  for (const link of page.Links || []) passages.push(link.Label, pages[link.Target]?.Title)
+  const {outgoing, incoming} = wikiReader.pageLinks(pages, page.ID)
+  for (const links of [outgoing, incoming]) {
+    for (const [id, entry] of links) {
+      passages.push(pages[id].Title, ...entry.labels)
+      for (const fact of entry.facts) addFact(fact)
+    }
+  }
   if (page.ID === 'overview') {
     passages.push(tree.Environment.Description, tree.Analysis)
     for (const source of Object.values(sources)) passages.push(source.Plugin, source.Target, source.Status, source.Summary)

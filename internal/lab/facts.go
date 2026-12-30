@@ -18,6 +18,11 @@ const (
 
 // Fact is normalized to a named asset and field. It carries no credential
 // material or raw log lines. A link points to another asset in the same scope.
+// When a fact references a known account, host, service or datastore, populate
+// Link with its stable page ID; a name in Text alone cannot produce backlinks.
+// Account configuration links from the host/service to the identity. Identity
+// authentication and grant evidence links to the resource it concerns. Keep
+// denied access and configuration-only limitations explicit in Text.
 type Fact struct {
 	Asset, Text, Link string
 	Field             Field

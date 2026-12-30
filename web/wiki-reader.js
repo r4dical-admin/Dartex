@@ -52,6 +52,25 @@ const wikiReader = (() => {
     }
     content.querySelector('.dw-results h1')?.focus()
   }
+  function pageLinks(pages, id) {
+    const outgoing = new Map(), incoming = new Map()
+    function add(from, to, label, fact) {
+      if (from === to || !Object.hasOwn(pages, to)) return
+      const links = from === id ? outgoing : to === id ? incoming : null
+      if (!links) return
+      const other = from === id ? to : from
+      if (!links.has(other)) links.set(other, {labels: [], facts: []})
+      const entry = links.get(other)
+      if (fact) entry.facts.push(fact)
+      else entry.labels.push(label)
+    }
+    for (const page of Object.values(pages).sort((a, b) => a.ID.localeCompare(b.ID))) {
+      for (const fact of page.Facts || []) add(page.ID, fact.Link, '', fact)
+      for (const link of page.Links || []) add(page.ID, link.Target, link.Label)
+      add(page.ID, page.Parent, 'Parent scope')
+    }
+    return {outgoing, incoming}
+  }
   function render(tree, route, options = {}) {
     const {Environment: env, Pages: pages, Fields: fields, Sources: sources, Sections: sections} = tree
     const revision = route.revision || ''
@@ -88,12 +107,13 @@ const wikiReader = (() => {
       return items.length ? '<ul class="dw-assets">' + items.map(p => '<li>' + assetLink(p.ID) + '<p>' + quote(p.Purpose) + '</p></li>').join('') + '</ul>' :
         '<p>No assets are registered in this section.</p>'
     }
-    function factsList(facts) {
+    function factsList(facts, showField = false) {
       return '<ul class="dw-facts">' + facts.map(f => {
         const source = sources[f.Source]
         const observed = source?.Observed ? ' · ' + new Date(source.Observed).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : ''
         const target = f.Link && Object.hasOwn(pages, f.Link) ? ' ' + assetLink(f.Link) : ''
-        return '<li>' + quote(f.Text) + target + '<small>' + quote(source?.Plugin || 'Source unavailable') + ' · ' +
+        const field = showField ? fields.find(field => field.ID === f.Field)?.Title : ''
+        return '<li>' + (field ? '<b>' + quote(field) + '</b> · ' : '') + quote(f.Text) + target + '<small>' + quote(source?.Plugin || 'Source unavailable') + ' · ' +
           quote(source?.Status || 'Coverage unknown') + observed + '</small></li>'
       }).join('') + '</ul>'
     }
@@ -122,12 +142,16 @@ const wikiReader = (() => {
         }).join('') + '</section>'
     }
     function related(p) {
-      const childPages = index.filter(other => other.Parent === p.ID && p.ID !== 'overview')
-      const links = (p.Links || []).map(l => '<li><span>' + quote(l.Label) + '</span> ' + assetLink(l.Target) + '</li>')
-      if (!links.length && !childPages.length) return ''
-      return '<section class="dw-block"><h2>Related assets</h2><p>These links describe the declared topology. Confirm current access in the evidence.</p>' +
-        (links.length ? '<ul class="dw-related">' + links.join('') + '</ul>' : '') +
-        (childPages.length ? '<h3>Within this scope</h3>' + assetList(childPages) : '') + '</section>'
+      const {outgoing, incoming} = pageLinks(pages, p.ID)
+      function list(links, title, empty) {
+        return '<section class="dw-block"><h2>' + title + ' (' + links.size + ')</h2>' +
+          (links.size ? '<ul class="dw-page-links">' + [...links].map(([id, entry]) => '<li><h3>' + assetLink(id) + '</h3>' +
+            (entry.labels.length ? '<p>Declared relationship · ' + entry.labels.map(quote).join(' · ') + '</p>' : '') +
+            (entry.facts.length ? factsList(entry.facts, true) : '') + '</li>').join('') + '</ul>' : '<p>' + empty + '</p>') + '</section>'
+      }
+      return '<p class="dw-link-note">Links come from this environment’s published evidence and declared relationships. Read the relationship and collection status to determine access; a link alone does not establish permission.</p>' +
+        list(outgoing, 'Outgoing links', 'This page has no outgoing asset links.') +
+        list(incoming, 'Incoming links', 'No other asset page links to this page in this revision.')
     }
     function coverage() {
       return '<details class="dw-block"><summary>Collection sources</summary><ul class="dw-facts">' +
@@ -159,5 +183,5 @@ const wikiReader = (() => {
     target.focus({preventScroll: true})
     target.scrollIntoView({block: 'start'})
   }
-  return {root, render, path, locationRoute, focusSection, searchForm, searchResults, bindSearch}
+  return {root, render, path, locationRoute, focusSection, searchForm, searchResults, bindSearch, pageLinks}
 })()

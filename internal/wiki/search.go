@@ -21,8 +21,15 @@ func (s Snapshot) SearchContext(page Page, children []string) []string {
 		}
 		parent = scope.Parent
 	}
-	for _, link := range page.Links {
-		content = append(content, link.Label, s.Pages[link.Target].Title)
+	outgoing, incoming := s.PageLinks(page.ID)
+	for _, refs := range [][]PageReference{outgoing, incoming} {
+		for _, ref := range refs {
+			content = append(content, s.Pages[ref.Page].Title)
+			content = append(content, ref.Labels...)
+			for _, fact := range ref.Facts {
+				addFact(fact)
+			}
+		}
 	}
 	if page.ID == "overview" {
 		content = append(content, s.Environment.Description, s.Analysis)

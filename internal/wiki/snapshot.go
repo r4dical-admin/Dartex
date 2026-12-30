@@ -155,13 +155,24 @@ func (s Snapshot) Markdown(id string) string {
 			}
 		}
 	}
-	out.WriteString("\n## Related assets\n\n")
-	for _, link := range p.Links {
-		fmt.Fprintf(&out, "- %s [%s](%s)\n", link.Label, markdownLabel.Replace(s.Pages[link.Target].Title), markdownLink(id, link.Target))
-	}
-	for _, child := range s.PageIDs() {
-		if s.Pages[child].Parent == id && id != "overview" {
-			fmt.Fprintf(&out, "- Contains [%s](%s)\n", markdownLabel.Replace(s.Pages[child].Title), markdownLink(id, child))
+	outgoing, incoming := s.PageLinks(id)
+	out.WriteString("\nLinks describe published evidence and declared relationships. A link alone does not establish permission.\n")
+	for _, group := range []struct {
+		title string
+		links []PageReference
+	}{{"Outgoing links", outgoing}, {"Incoming links", incoming}} {
+		fmt.Fprintf(&out, "\n## %s\n\n", group.title)
+		if len(group.links) == 0 {
+			out.WriteString("No asset links in this revision.\n")
+		}
+		for _, ref := range group.links {
+			fmt.Fprintf(&out, "### [%s](%s)\n\n", markdownLabel.Replace(s.Pages[ref.Page].Title), markdownLink(id, ref.Page))
+			for _, label := range ref.Labels {
+				fmt.Fprintf(&out, "- Declared relationship · %s\n", label)
+			}
+			for _, fact := range ref.Facts {
+				s.writeEvidence(&out, id, fact)
+			}
 		}
 	}
 	out.WriteString("\n## Mitigation options\n\n")

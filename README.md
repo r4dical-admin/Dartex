@@ -57,7 +57,8 @@ Use **Search all wiki pages** from any wiki page. Keywords are case-insensitive 
 
 - **Local configuration and evidence** shows configured authentication, users and service accounts, recent activity, trust, scheduled jobs, services, software and access. Unknown fields show missing coverage. The lab has a limited SSH inventory activity log, a Kubernetes CronJob configured in suspended mode and scoped PostgreSQL role evidence.
 - **Inherited context** shows shared identity and trust facts from the environment and any intermediate scopes. Confirm applicability and local overrides before relying on a parent policy. An Okta group on the environment page establishes directory membership. SSH access still needs evidence on the host.
-- **Related assets** takes you to the pages for linked identities, consumers, services and datastores. **Mitigation options** records the expected impact and how to verify each change. The console uses collected facts and stored revisions for actual lab state.
+- **Outgoing links** shows the assets referenced by this page’s evidence and declared relationships. **Incoming links** finds other pages that reference this asset, including host account configuration and services configured to use an identity. Links stay within the selected environment and revision, and retain the evidence’s collection status and observation time. A denied grant or an application assignment remains distinct from verified host access. These relationship links are also included in generated Markdown and wiki search.
+- **Mitigation options** records the expected impact and how to verify each change. The console uses collected facts and stored revisions for actual lab state.
 
 Open the latest revision of a wiki page and select **Edit Markdown** to edit its raw text. **Read page** switches back to the saved page and keeps your draft. Saving creates a wiki revision and preserves your edit across mapping runs. **Collected wiki evidence** shows what the plugins reported. To return to the generated page, load the collected Markdown in the editor and save it.
 
@@ -152,7 +153,7 @@ The MariaDB suite starts a disposable MariaDB instance and Dartex console on por
 
 Start with only the reporting environment for the environments suite. It restarts the proxy and console, adds and removes the preview, and verifies instance controls, host grouping, partial outages and wiki isolation. With all nine reporting instances healthy, `node tests/e2e/screenshots.mjs` refreshes the screenshots and checks the website. Run `node tests/e2e/screenshots.mjs --website-only` to check just the homepage and lab wiki without starting the containers.
 
-The suite changes the synthetic grant, restarts the console, temporarily removes the AWS emulator and records a sample incident. It checks dispatch counts, persistence, both report routes, local file output, wiki history, incident handling and mobile layout. A focused Go test checks the AWS request boundary with a fake transport. Run `go test ./...` with the toolchain in [go.mod](go.mod).
+The suite changes the synthetic grant, restarts the console, temporarily removes the AWS emulator and records a sample incident. It checks dispatch counts, persistence, both report routes, local file output, wiki history, incident handling and mobile layout. Focused Go tests check the AWS request boundary and wiki relationship evidence. Run `go test ./...` with the toolchain in [go.mod](go.mod). Run `node --test tests/wiki-links.test.mjs` for wiki reader relationship checks without a running lab.
 
 ## Design and license
 

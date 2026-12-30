@@ -8,7 +8,7 @@
 .dw-environments span{font-size:.96rem;font-weight:400;color:#4a635d}
 .dw-nav a,.dw-page a,.dw-toolbar a{color:var(--dw-link);font-size:inherit}
 .dw-nav>a{display:block;padding:8px 10px;margin:0;font-weight:650}
-.dw-nav ul,.dw-assets,.dw-related,.dw-facts{padding:0;list-style:none}
+.dw-nav ul,.dw-assets,.dw-related,.dw-facts,.dw-page-links{padding:0;list-style:none}
 .dw-nav ul{margin:7px 0 0}
 .dw-nav li{display:flex;align-items:center;justify-content:space-between;gap:6px;border-radius:7px}
 .dw-nav li>a{padding:8px 10px;flex:1;margin:0}
@@ -44,6 +44,10 @@
 .dw-facts small{display:block;margin-top:3px;color:var(--dw-muted);font-size:.77rem;line-height:1.4}
 .dw-assets li+li,.dw-related li+li{margin-top:9px}
 .dw-related span{color:var(--dw-muted)}
+.dw-page-links>li{border:1px solid var(--dw-border);border-radius:8px;padding:14px;overflow-wrap:anywhere}
+.dw-page-links>li+li{margin-top:10px}
+.dw-page-links>li>p,.dw-link-note{color:var(--dw-muted);font-size:.88rem}
+.dw-link-note{margin-top:24px}
 .dw-option dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;row-gap:5px;font-size:.96rem}
 .dw-option dt{font-weight:650}
 .dw-option dd{margin:0;color:var(--dw-muted)}
