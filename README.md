@@ -53,7 +53,7 @@ The same actions are available to administrators at `POST /api/environments` wit
 
 ## Reading the wiki
 
-Search from the wiki index to find pages across environments you can access. Search within an environment to narrow the results, including when viewing a pinned revision. Search matches page titles, asset IDs, evidence, mitigation options and saved Markdown. The console reads published revisions from PocketBase. The public lab searches its synthetic pages in the browser.
+Use **Search all wiki pages** from any wiki page. Keywords are case-insensitive and match the latest published pages across every environment you can access. Results include mentions in body text, saved Markdown, evidence, linked assets, mitigation options and source summaries. The console reads the published revisions from PocketBase. The public lab searches its synthetic pages in the browser.
 
 - **Local configuration and evidence** shows configured authentication, users and service accounts, recent activity, trust, scheduled jobs, services, software and access. Unknown fields show missing coverage. The lab has a limited SSH inventory activity log, a Kubernetes CronJob configured in suspended mode and scoped PostgreSQL role evidence.
 - **Inherited context** shows shared identity and trust facts from the environment and any intermediate scopes. Confirm applicability and local overrides before relying on a parent policy. An Okta group on the environment page establishes directory membership. SSH access still needs evidence on the host.

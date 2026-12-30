@@ -4,16 +4,47 @@ const archive = fetch('wiki-demo.json').then(response => {
   return response.json()
 })
 let generation = 0
+const inheritedFields = new Set(['auth', 'users', 'accounts', 'trust'])
+
+function searchContext(tree, page, children) {
+  const {Pages: pages, Sources: sources} = tree
+  const passages = [page.Purpose]
+  function addFact(fact) {
+    const source = sources[fact.Source]
+    passages.push(fact.Text, pages[fact.Link]?.Title, source?.Plugin, source?.Status, source?.Observed)
+  }
+  for (const fact of page.Facts || []) addFact(fact)
+  for (let scope = pages[page.Parent]; scope; scope = pages[scope.Parent]) {
+    passages.push(scope.Title)
+    for (const fact of scope.Facts || []) {
+      if (inheritedFields.has(fact.Field)) addFact(fact)
+    }
+  }
+  for (const link of page.Links || []) passages.push(link.Label, pages[link.Target]?.Title)
+  if (page.ID === 'overview') {
+    passages.push(tree.Environment.Description, tree.Analysis)
+    for (const source of Object.values(sources)) passages.push(source.Plugin, source.Target, source.Status, source.Summary)
+  } else {
+    passages.push(...(children.get(page.ID) || []))
+  }
+  return passages.filter(Boolean).map(passage => [passage, ''])
+}
+
 function searchArchive(trees, query) {
   const terms = query.toLowerCase().split(/\s+/)
   const matches = []
   for (const tree of trees) {
     const {ID: Environment, Name} = tree.Environment
-    for (const page of Object.values(tree.Pages)) {
+    const pages = Object.values(tree.Pages)
+    const children = new Map()
+    for (const page of pages) {
+      if (!children.has(page.Parent)) children.set(page.Parent, [])
+      children.get(page.Parent).push(page.Title, page.Purpose)
+    }
+    for (const page of pages) {
       const label = (page.Title + ' ' + page.ID).toLowerCase()
       const passages = [
-        [page.Purpose, ''],
-        ...(page.Facts || []).map(fact => [fact.Text, '']),
+        ...searchContext(tree, page, children),
         ...page.Mitigations.flatMap(option => [option.Action, option.Impact, option.Verify].map(text => [text, 'mitigations'])),
       ]
       const text = passages.map(([passage]) => passage).join(' ').toLowerCase()
@@ -34,7 +65,7 @@ function searchArchive(trees, query) {
       matches.push({Environment, Name, Page: page.ID, Title: page.Title, Snippet, Section, rank})
     }
   }
-  return matches.sort((a, b) => b.rank - a.rank || a.Title.localeCompare(b.Title)).slice(0, 30)
+  return matches.sort((a, b) => b.rank - a.rank || a.Title.localeCompare(b.Title))
 }
 
 async function openWiki() {

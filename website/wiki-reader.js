@@ -24,11 +24,9 @@ const wikiReader = (() => {
     return '<div class="dw-root"><h1>Environment wiki</h1><p>' + quote(intro) + '</p>' + searchForm() + '<div class="dw-environments">' +
       environments.map(env => '<a href="' + path(env.ID) + '"><strong>' + quote(env.Name) + '</strong><span>' + quote(env.Description) + '</span></a>').join('') + '</div></div>'
   }
-  function searchForm({id = '', revision = '', search = ''} = {}, name = '') {
-    const label = name ? 'Search ' + name + (revision ? ' at this revision' : '') : 'Search all environments'
-    const scope = id ? path(id, 'overview', revision) : '#wiki'
-    return '<form class="dw-search" role="search" data-scope="' + quote(scope) + '">' +
-      '<label><span>' + quote(label) + '</span><input type="search" name="q" maxlength="120" value="' +
+  function searchForm(search = '') {
+    return '<form class="dw-search" role="search">' +
+      '<label><span>Search all wiki pages</span><input type="search" name="q" maxlength="120" value="' +
       quote(search) + '" required></label><button type="submit">Search</button></form>'
   }
   function searchResults(route, name, matches) {
@@ -38,8 +36,9 @@ const wikiReader = (() => {
       '</a><small>' + quote(match.Name) + (match.Page === 'overview' ? '' : ' / ' + quote(match.Page)) +
       '</small>' + (match.Snippet ? '<p>' + quote(match.Snippet) + '</p>' : '') + '</li>').join('')
     return '<div class="dw-root dw-results"><a href="' + quote(back) + '">' + (name ? 'Back to environment' : 'Back to environments') +
-      '</a><h1 tabindex="-1">Wiki search results</h1>' + searchForm(route, name) +
-      (items ? '<ol class="dw-matches">' + items + '</ol>' : '<p>No pages match your search.</p>') + '</div>'
+      '</a><h1 tabindex="-1">Wiki search results</h1>' + searchForm(route.search) +
+      (items ? '<p class="dw-result-count">' + matches.length + (matches.length === 1 ? ' matching page' : ' matching pages') +
+      '</p><ol class="dw-matches">' + items + '</ol>' : '<p>No pages match your search.</p>') + '</div>'
   }
   function bindSearch(content) {
     const form = content.querySelector('.dw-search')
@@ -47,8 +46,7 @@ const wikiReader = (() => {
       event.preventDefault()
       const query = form.elements.q.value.trim()
       if (!query) return
-      const scope = form.dataset.scope
-      const next = scope + (scope.includes('?') ? '&' : '?') + new URLSearchParams({q: query})
+      const next = '#wiki?' + new URLSearchParams({q: query})
       if (location.hash === next) content.querySelector('.dw-results h1')?.focus()
       else location.hash = next
     }
@@ -84,7 +82,7 @@ const wikiReader = (() => {
     else if (category) content = '<h1>' + quote(category.Title) + '</h1>' + assetList(byCategory(category.ID))
     else content = '<h1>Page unavailable</h1><p>Choose a section from the environment index.</p>'
     return '<div class="dw-library">' + sidebar + '<div class="dw-main">' + toolbar +
-      searchForm(route, env.Name) + '<article class="dw-page">' + content + '</article></div></div>'
+      searchForm() + '<article class="dw-page">' + content + '</article></div></div>'
 
     function assetList(items) {
       return items.length ? '<ul class="dw-assets">' + items.map(p => '<li>' + assetLink(p.ID) + '<p>' + quote(p.Purpose) + '</p></li>').join('') + '</ul>' :

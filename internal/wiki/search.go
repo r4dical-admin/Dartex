@@ -1,0 +1,37 @@
+package wiki
+
+// SearchContext returns the content shown alongside the page's own purpose
+// and mitigation options. Navigation that appears on every page is excluded.
+func (s Snapshot) SearchContext(page Page, children []string) []string {
+	var content []string
+	addFact := func(fact Evidence) {
+		source := s.Sources[fact.Source]
+		content = append(content, fact.Text, s.Pages[fact.Link].Title, source.Plugin, source.Status, source.Observed)
+	}
+	for _, fact := range page.Facts {
+		addFact(fact)
+	}
+	for parent := page.Parent; parent != ""; {
+		scope := s.Pages[parent]
+		content = append(content, scope.Title)
+		for _, fact := range scope.Facts {
+			if inheritable[fact.Field] {
+				addFact(fact)
+			}
+		}
+		parent = scope.Parent
+	}
+	for _, link := range page.Links {
+		content = append(content, link.Label, s.Pages[link.Target].Title)
+	}
+	if page.ID == "overview" {
+		content = append(content, s.Environment.Description, s.Analysis)
+		for _, id := range s.SourceIDs() {
+			source := s.Sources[id]
+			content = append(content, source.Plugin, source.Target, source.Status, source.Summary)
+		}
+	} else {
+		content = append(content, children...)
+	}
+	return content
+}

@@ -122,7 +122,7 @@ try {
   await page.waitForURL(home+'#response')
   await link('Explore the lab wiki').click()
   await heading('Environment wiki')
-  await page.getByRole('searchbox', {name: 'Search all environments'}).fill('daily_totals granted')
+  await page.getByRole('searchbox', {name: 'Search all wiki pages'}).fill('daily_totals granted')
   await page.getByRole('button', {name: 'Search', exact: true}).click()
   await heading('Wiki search results')
   await page.locator('.dw-matches').getByRole('link', {name: 'report-reader', exact: true}).click()
@@ -153,9 +153,26 @@ try {
   assert.doesNotMatch(await article.innerText(),/Reporting group|report-reader/)
   await page.getByRole('searchbox').fill('daily_totals')
   await page.getByRole('button', {name: 'Search', exact: true}).click()
-  await page.getByText('No pages match your search.', {exact:true}).waitFor()
+  await page.locator('.dw-matches').getByRole('link', {name: 'report-reader', exact: true}).waitFor()
   await page.goto(home+'#demo')
   await heading('Environment wiki')
+
+  const fixture = JSON.parse(await readFile(new URL('../../website/wiki-demo.json', import.meta.url), 'utf8'))
+  for (let i = 1; i <= 36; i++) {
+    const env = i <= 18 ? 'lab' : 'preview'
+    const id = 'services/fixture-' + i
+    fixture.Snapshots[env].Pages[id] = {
+      ID: id, Title: 'Fixture service ' + i, Purpose: 'Built by Jenkins.', Parent: 'overview', Mitigations: [],
+    }
+  }
+  fixture.Snapshots.preview.Sources['preview-nginx'].Summary = 'Jenkins publishes the preview.'
+  await page.route('**/wiki-demo.json', request => request.fulfill({json: fixture}))
+  await page.reload()
+  await page.getByRole('searchbox').fill('JENKINS')
+  await page.getByRole('button', {name: 'Search', exact: true}).click()
+  await page.getByText('37 matching pages', {exact: true}).waitFor()
+  assert.equal(await page.locator('.dw-matches li').count(), 37)
+  await page.locator('.dw-matches').getByText('Jenkins publishes the preview.', {exact: true}).waitFor()
   assert.deepEqual(errors, [])
   if (!websiteOnly) console.log('PASS: environment, console, plugin instances and saved local report')
   console.log('PASS: mapping loop, modules, response planning, wiki navigation, deep links and responsive layouts')

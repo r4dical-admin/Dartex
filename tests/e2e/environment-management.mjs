@@ -156,12 +156,17 @@ try {
 
   const edited = await post('wiki', {
     Environment: 'example', Page: 'services/' + web, Revision: collected.Revisions.example,
-    Markdown: '# Example-Web\n\nThe service owner is the Moonstone team.',
+    Markdown: '# Example-Web\n\nThe Moonstone team uses Jenkins to build the service.',
   })
-  await page.goto(base + '/#wiki')
-  await page.getByRole('searchbox', {name: 'Search all environments'}).fill('Moonstone')
+  await post('wiki', {
+    Environment: 'lab', Page: 'services/reports', Revision: collected.Revisions.lab,
+    Markdown: '# Reports\n\nA Jenkins job builds Reports.',
+  })
+  await page.goto(base + '/#wiki/example')
+  await page.getByRole('searchbox', {name: 'Search all wiki pages'}).fill('JENKINS')
   await button('Search').click()
-  await page.getByRole('heading', {name: 'Wiki search results'}).waitFor()
+  await page.getByText('2 matching pages', {exact: true}).waitFor()
+  await page.locator('.dw-matches').getByRole('link', {name: 'Reports', exact: true}).waitFor()
   await page.locator('.dw-matches').getByRole('link', {name: 'Example-Web', exact: true}).click()
   await page.locator('.wiki-markdown').getByText(/Moonstone team/).waitFor()
   const search = (query, context = page) => context.request.get(base + '/api/wiki-search?' + query)
@@ -176,6 +181,7 @@ try {
   })).ok())
   assert.equal((await search('environment=example&q=moonstone', viewer)).status(), 404)
   assert.deepEqual(await (await search('q=moonstone', viewer)).json(), [])
+  assert.deepEqual((await (await search('q=jenkins', viewer)).json()).map(match => match.Title), ['Reports'])
   await viewer.close()
 
   await page.goto(base + '/#environments/example')

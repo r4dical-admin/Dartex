@@ -67,7 +67,7 @@ func (s *Server) searchWiki(w http.ResponseWriter, r *http.Request) {
 		return strings.Compare(strings.ToLower(a.Title)+"\x00"+a.Environment+"\x00"+a.Page,
 			strings.ToLower(b.Title)+"\x00"+b.Environment+"\x00"+b.Page)
 	})
-	jsonReply(w, results[:min(30, len(results))])
+	jsonReply(w, results)
 }
 
 func (s *Server) searchWikiVersion(env, latest, revision string) (wikiVersion, error) {
@@ -106,11 +106,13 @@ func (s *Server) matchWikiVersion(results []wikiMatch, env lab.Environment, vers
 	if err != nil {
 		return nil, err
 	}
+	children := make(map[string][]string)
+	for _, id := range tree.PageIDs() {
+		page := tree.Pages[id]
+		children[page.Parent] = append(children[page.Parent], page.Title, page.Purpose)
+	}
 	for _, page := range tree.Pages {
-		var body, mitigations []string
-		if page.ID == "overview" {
-			body = append(body, env.Description, tree.Analysis)
-		}
+		body := tree.SearchContext(page, children[page.ID])
 		if _, edited := version.Files[editFile(page.ID)]; edited {
 			markdown, err := s.readWikiFile(version, editFile(page.ID))
 			if err != nil {
@@ -118,9 +120,7 @@ func (s *Server) matchWikiVersion(results []wikiMatch, env lab.Environment, vers
 			}
 			body = append(body, string(markdown))
 		}
-		for _, fact := range page.Facts {
-			body = append(body, fact.Text)
-		}
+		var mitigations []string
 		for _, option := range page.Mitigations {
 			mitigations = append(mitigations, option.Action, option.Impact, option.Verify)
 		}

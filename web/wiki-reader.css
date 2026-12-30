@@ -58,6 +58,7 @@
 .dw-results h1{margin-top:16px}
 .dw-results{max-width:760px}
 .dw-results a{color:var(--dw-link);text-decoration:underline;text-underline-offset:.16em}
+.dw-result-count{color:#4a635d}
 .dw-matches{margin:20px 0;padding:0;list-style:none}
 .dw-matches li{padding:12px 0;border-top:1px solid var(--dw-border);overflow-wrap:anywhere}
 .dw-matches small{display:block;color:#4a635d;margin:3px 0}

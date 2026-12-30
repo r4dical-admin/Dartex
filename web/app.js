@@ -208,7 +208,9 @@ async function wiki(seq){
  const env=environment(id)
  if(!env)throw Error('Environment unavailable.')
  if(!state.Revisions[id]){
-  content.innerHTML='<a href="#wiki">Environments</a>'+title(esc(env.Name),'The first wiki revision is awaiting evidence and analysis.')+analysisNote(id)
+  content.innerHTML='<a href="#wiki">Environments</a>'+title(esc(env.Name),'The first wiki revision is awaiting evidence and analysis.')+
+   wikiReader.searchForm()+analysisNote(id)
+  wikiReader.bindSearch(content)
   return
  }
  const query=new URLSearchParams({environment:id})
@@ -227,7 +229,7 @@ async function wiki(seq){
   // Old revisions only have the original Markdown page.
   const legacy=await (await request('/api/wiki?'+query)).text()
   if(seq!==sequence)return
-  content.innerHTML='<a href="#wiki">Environments</a>'+title(esc(env.Name),'Archived single-page revision.')+wikiReader.searchForm({...selection,revision:rev},env.Name)+
+  content.innerHTML='<a href="#wiki">Environments</a>'+title(esc(env.Name),'Archived single-page revision.')+wikiReader.searchForm()+
    '<div class="panel"><div class="bar">'+versions+'</div><pre id="source">'+esc(legacy)+'</pre></div>'
  }else{
   if(!tree.ok)throw Error(await tree.text())
