@@ -230,7 +230,7 @@ func importAccounts(app core.App, legacy map[string]User) error {
 }
 
 func (s *Server) users(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Action, Name, Password, Role, Environment string }
+	var in struct{ Action, Name, Password, Role, Environment, Subject string }
 	if !decodeInput(w, r, &in, 2048) {
 		return
 	}
@@ -242,6 +242,18 @@ func (s *Server) users(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, exists := s.state.Users[in.Name]
+	if in.Action == "bind-mcp" {
+		if s.mcp == nil || !exists || len(in.Subject) > 255 || strings.TrimSpace(in.Subject) != in.Subject {
+			http.Error(w, "MCP is disabled, the account is unavailable, or the subject is invalid.", 400)
+			return
+		}
+		if err := s.bindMCPIdentity(in.Name, in.Subject, actor.Name); err != nil {
+			http.Error(w, "Could not save the MCP identity. A subject can belong to one account.", 409)
+			return
+		}
+		jsonReply(w, true)
+		return
+	}
 	first := len(s.state.Users) == 0
 	user := User{Name: in.Name, Role: in.Role, Environment: in.Environment}
 	switch in.Action {
@@ -316,4 +328,22 @@ func (s *Server) users(w http.ResponseWriter, r *http.Request) {
 		setSessionCookie(w, firstToken, sessionMaxAge)
 	}
 	jsonReply(w, true)
+}
+
+func (s *Server) bindMCPIdentity(name, subject, administrator string) error {
+	before := s.state.Events
+	s.state.record(administrator + " · Updated MCP identity for " + name)
+	err := s.commit(func(tx core.App) error {
+		record, err := accountByName(tx, name)
+		if err != nil {
+			return err
+		}
+		record.Set("mcpissuer", s.mcp.issuer)
+		record.Set("mcpsubject", subject)
+		return tx.Save(record)
+	})
+	if err != nil {
+		s.state.Events = before
+	}
+	return err
 }

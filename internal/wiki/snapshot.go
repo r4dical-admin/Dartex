@@ -90,6 +90,23 @@ func (s Snapshot) PageIDs() []string {
 
 var inheritable = map[lab.Field]bool{lab.Auth: true, lab.Users: true, lab.Accounts: true, lab.Trust: true}
 
+// Inherited reports only the identity and trust facts shared by parent scopes.
+func (s Snapshot) Inherited(id string) []Page {
+	var scopes []Page
+	for parent := s.Pages[id].Parent; parent != ""; {
+		scope := s.Pages[parent]
+		context := Page{ID: scope.ID, Title: scope.Title}
+		for _, fact := range scope.Facts {
+			if inheritable[fact.Field] {
+				context.Facts = append(context.Facts, fact)
+			}
+		}
+		scopes = append(scopes, context)
+		parent = scope.Parent
+	}
+	return scopes
+}
+
 var markdownLabel = strings.NewReplacer("\\", "\\\\", "[", "\\[", "]", "\\]", "<", "\\<", ">", "\\>")
 
 func (s Snapshot) Markdown(id string) string {

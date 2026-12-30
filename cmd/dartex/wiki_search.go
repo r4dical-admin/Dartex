@@ -12,30 +12,45 @@ import (
 )
 
 type wikiMatch struct {
-	Environment, Name, Page, Title, Snippet, Section string
-	rank                                             int
+	Environment, Name, Page, Title, Snippet, Section, Revision string
+	rank                                                       int
 }
+
+var errWikiSearchInput = errors.New("enter a search of 1 to 120 characters and an environment for a pinned revision")
 
 func (s *Server) searchWiki(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	terms := strings.Fields(strings.ToLower(query.Get("q")))
-	environment, revision := query.Get("environment"), query.Get("rev")
-	if len(terms) == 0 || utf8.RuneCountInString(query.Get("q")) > 120 || revision != "" && environment == "" {
-		http.Error(w, "Enter a search of 1 to 120 characters and an environment for a pinned revision.", http.StatusBadRequest)
-		return
+	s.Lock()
+	actor := s.actor(r)
+	s.Unlock()
+	results, err := s.wikiMatches(actor, query.Get("q"), query.Get("environment"), query.Get("rev"))
+	switch {
+	case errors.Is(err, errWikiSearchInput):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, fs.ErrNotExist):
+		http.NotFound(w, r)
+	case err != nil:
+		http.Error(w, "Wiki search is temporarily unavailable.", http.StatusServiceUnavailable)
+	default:
+		jsonReply(w, results)
 	}
+}
 
+func (s *Server) wikiMatches(actor User, query, environment, revision string) ([]wikiMatch, error) {
+	terms := strings.Fields(strings.ToLower(query))
+	if len(terms) == 0 || utf8.RuneCountInString(query) > 120 || revision != "" && environment == "" {
+		return nil, errWikiSearchInput
+	}
 	// Capture only active, authorized revisions. Files are immutable after publication.
 	s.Lock()
-	environments := s.visibleEnvironments(s.actor(r))
+	environments := s.visibleEnvironments(actor)
 	revisions := make(map[string]string, len(environments))
 	for _, env := range environments {
 		revisions[env.ID] = s.state.Revisions[env.ID]
 	}
 	s.Unlock()
 	if _, allowed := revisions[environment]; environment != "" && !allowed {
-		http.NotFound(w, r)
-		return
+		return nil, fs.ErrNotExist
 	}
 
 	results := []wikiMatch{}
@@ -48,16 +63,11 @@ func (s *Server) searchWiki(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		version, err := s.searchWikiVersion(env.ID, latest, revision)
-		if errors.Is(err, fs.ErrNotExist) {
-			http.NotFound(w, r)
-			return
-		}
 		if err == nil {
 			results, err = s.matchWikiVersion(results, env, version, terms)
 		}
 		if err != nil {
-			http.Error(w, "Wiki search is temporarily unavailable.", http.StatusServiceUnavailable)
-			return
+			return nil, err
 		}
 	}
 	slices.SortFunc(results, func(a, b wikiMatch) int {
@@ -67,7 +77,7 @@ func (s *Server) searchWiki(w http.ResponseWriter, r *http.Request) {
 		return strings.Compare(strings.ToLower(a.Title)+"\x00"+a.Environment+"\x00"+a.Page,
 			strings.ToLower(b.Title)+"\x00"+b.Environment+"\x00"+b.Page)
 	})
-	jsonReply(w, results)
+	return results, nil
 }
 
 func (s *Server) searchWikiVersion(env, latest, revision string) (wikiVersion, error) {
@@ -97,7 +107,7 @@ func (s *Server) matchWikiVersion(results []wikiMatch, env lab.Environment, vers
 		if err != nil {
 			return nil, err
 		}
-		match := wikiMatch{Environment: env.ID, Name: env.Name, Page: "overview", Title: env.Name}
+		match := wikiMatch{Environment: env.ID, Name: env.Name, Page: "overview", Title: env.Name, Revision: version.ID}
 		if match.matches(terms, env.Description, []string{string(markdown)}, nil) {
 			results = append(results, match)
 		}
@@ -124,7 +134,7 @@ func (s *Server) matchWikiVersion(results []wikiMatch, env lab.Environment, vers
 		for _, option := range page.Mitigations {
 			mitigations = append(mitigations, option.Action, option.Impact, option.Verify)
 		}
-		match := wikiMatch{Environment: env.ID, Name: env.Name, Page: page.ID, Title: page.Title}
+		match := wikiMatch{Environment: env.ID, Name: env.Name, Page: page.ID, Title: page.Title, Revision: version.ID}
 		if match.matches(terms, page.Purpose, body, mitigations) {
 			results = append(results, match)
 		}

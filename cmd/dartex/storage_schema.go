@@ -20,12 +20,14 @@ const (
 	accounts      = "dartex_accounts"
 	wikiRevisions = "dartex_wiki_revisions"
 	wikiFiles     = "dartex_wiki_files"
+	mcpRuns       = "dartex_mcp_runs"
 )
 
 func init() {
 	core.AppMigrations.Register(createCollections, nil, "2026122801_dartex_collections")
 	core.AppMigrations.Register(addEnvironmentManagement, nil, "2026122802_environment_management")
 	core.AppMigrations.Register(addInferenceHeader, nil, "2026122803_inference_header")
+	core.AppMigrations.Register(addMCPStorage, nil, "2026123001_mcp")
 }
 
 // Every collection is internal. The default nil API rules keep raw records,
@@ -127,4 +129,18 @@ func addInferenceHeader(app core.App) error {
 		&core.TextField{Name: "headervalue", Max: 1024},
 	)
 	return app.Save(collection)
+}
+
+func addMCPStorage(app core.App) error {
+	users, err := app.FindCollectionByNameOrId(accounts)
+	if err != nil {
+		return err
+	}
+	users.Fields.Add(&core.TextField{Name: "mcpissuer", Max: 2048}, &core.TextField{Name: "mcpsubject", Max: 255})
+	users.AddIndex(accounts+"_mcp_identity", true, "mcpissuer, mcpsubject", "mcpsubject != ''")
+	if err := app.Save(users); err != nil {
+		return err
+	}
+	runs := baseCollection(mcpRuns, fields("Environment Asset Requested Finished Outcome", "", "", "Collectors Changes Failures Skipped Evidence"))
+	return app.Save(runs)
 }

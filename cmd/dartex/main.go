@@ -63,6 +63,7 @@ type Server struct {
 	mariaDBTargets map[string]mariaDBTarget
 	instances      []lab.Instance
 	configured     map[string]bool
+	mcp            *mcpConfig
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
@@ -334,6 +335,10 @@ func onOff(on bool) string {
 }
 
 func (s *Server) mapLab(jobs map[string]int, trigger, schedule string) {
+	s.mapLabRun(jobs, trigger, schedule, nil)
+}
+
+func (s *Server) mapLabRun(jobs map[string]int, trigger, schedule string, run *mcpRun) {
 	s.Lock()
 	instances := append([]lab.Instance(nil), s.instances...)
 	s.Unlock()
@@ -344,6 +349,13 @@ func (s *Server) mapLab(jobs map[string]int, trigger, schedule string) {
 		if !ok || !s.available(p.ID) || s.generation[p.ID] != version {
 			s.Unlock()
 			continue
+		}
+		if run != nil {
+			actor, err := s.mcpActor(run.token, scopeRun)
+			if err != nil || !actor.allows(run.Environment) {
+				s.Unlock()
+				continue
+			}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
 		s.active[p.ID] = cancel
@@ -373,11 +385,13 @@ func (s *Server) mapLab(jobs map[string]int, trigger, schedule string) {
 	before, _ := json.Marshal(s.state)
 	count, failed := 0, 0
 	checked := map[string]bool{}
+	accepted := map[string]Observation{}
 	for id, item := range readings {
 		if !s.available(id) || s.generation[id] != jobs[id] {
 			continue
 		}
 		s.state.Sources[id] = item
+		accepted[id] = item
 		checked[item.Environment] = true
 		count++
 		if item.Failure != "" {
@@ -388,7 +402,14 @@ func (s *Server) mapLab(jobs map[string]int, trigger, schedule string) {
 		if sch, ok := s.state.Schedules[schedule]; ok {
 			sch.Outcome = "Canceled"
 			s.state.Schedules[schedule] = sch
-			s.save()
+		}
+		if run != nil {
+			s.finishMCPRun(run, accepted, "Canceled")
+		}
+		if schedule != "" || run != nil {
+			if err := s.commit(run.save); err != nil {
+				log.Printf("could not persist canceled collection (%T)", err)
+			}
 		}
 		return
 	}
@@ -417,7 +438,7 @@ func (s *Server) mapLab(jobs map[string]int, trigger, schedule string) {
 			continue
 		}
 		var failures []string
-		for id, o := range readings {
+		for id, o := range accepted {
 			if o.Environment == env.ID && o.Failure != "" {
 				failures = append(failures, id)
 			}
@@ -432,7 +453,10 @@ func (s *Server) mapLab(jobs map[string]int, trigger, schedule string) {
 	}
 	if err == nil {
 		s.state.Revision = s.state.Revisions["lab"]
-		err = s.save()
+		if run != nil {
+			s.finishMCPRun(run, accepted, "Completed")
+		}
+		err = s.commit(run.save)
 	}
 	if err != nil {
 		s.wikiDrafts = nil
@@ -440,7 +464,10 @@ func (s *Server) mapLab(jobs map[string]int, trigger, schedule string) {
 		json.Unmarshal(before, &s.state)
 		s.state.Stopped = true
 		s.state.record("Publication failed. Dispatch suspended.")
-		if s.save() != nil {
+		if run != nil {
+			s.finishMCPRun(run, accepted, "Failed")
+		}
+		if s.commit(run.save) != nil {
 			log.Print("persistence unavailable")
 		}
 	}
@@ -652,8 +679,15 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	s := &Server{app: app, active: map[string]context.CancelFunc{}, generation: map[string]int{}, healthTargets: targets, mariaDBTargets: databases}
+	mcpConfig, err := loadMCPConfig()
+	if err != nil {
+		log.Fatal(err)
+	}
+	s := &Server{app: app, active: map[string]context.CancelFunc{}, generation: map[string]int{}, healthTargets: targets, mariaDBTargets: databases, mcp: mcpConfig}
 	if err := s.load(); err != nil {
+		log.Fatal(err)
+	}
+	if err := s.interruptMCPRuns(); err != nil {
 		log.Fatal(err)
 	}
 	mux := http.NewServeMux()
@@ -681,10 +715,19 @@ func main() {
 		http.ServeFile(w, r, "/LICENSE")
 	})
 	mux.Handle("GET /", http.FileServerFS(web.Assets))
+	mcpHandler := s.mcpHandler()
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if r.URL.Path == mcpPath || r.URL.Path == mcpMetadataPath {
+			if mcpHandler == nil {
+				http.NotFound(w, r)
+			} else {
+				mcpHandler.ServeHTTP(w, r)
+			}
+			return
+		}
 		port := os.Getenv("DARTEX_LOCAL_PORT")
 		if port == "" {
 			port = "8740"
