@@ -95,6 +95,18 @@ For example, on the local CTFd network the application target can be:
 
 In **Collection → Sources**, choose **Service health check**, or send `{"Action":"register","Environment":"ctfd","Method":"health","Probe":"ctfd-web"}` to `POST /api/collection`. Run the environment once with `{"Action":"collect","Environment":"ctfd"}`. HTTP checks use a GET and record the status. TCP checks verify one configured port. Wiki publication follows the environment's inference settings.
 
+### Collect MariaDB metadata
+
+Set `DARTEX_MARIADB_TARGETS` on the console to publish an approved target. In **Collection → Sources**, select **MariaDB** and choose the target. It can run on demand or on the environment schedule. Use the same target ID as a datastore health check to keep both readings on one wiki page.
+
+```json
+[{"ID":"ctfd-db","Name":"MariaDB","Address":"ctfd-db:3306","Schema":"ctfd","Username":"dartex_ctfd_inventory","PasswordEnv":"DARTEX_MARIADB_CTFD_PASSWORD","PrivateNetwork":true,"MetadataView":true}]
+```
+
+Inject the password named by `PasswordEnv` separately using a container secret. Use the default verified TLS connection for remote servers. The example uses `PrivateNetwork` for the isolated local Podman network. The collector reads server version, login, transport settings, and schema object counts in a read-only SQL transaction.
+
+For CTFd, apply the [metadata view](deploy/mariadb-ctfd-inventory.sql) as a database administrator. Grant the dedicated inventory user `SELECT` on `dartex_inventory.schema_counts` only. With `MetadataView` omitted, Dartex counts the objects already visible to the collector. An unavailable schema is shown as missing coverage.
+
 ### Import the local CTFd lab inventory
 
 Service health checks measure availability. To add the containers and CTFd application accounts to the wiki, register an **Asset inventory upload** source in **CTFd Lab**, then download the CTFd inventory script from **Scripts and results**. Run it on the computer where the CTFd Podman containers are running, and upload the resulting JSON file. Rerun and upload it after container or user changes. The script uses the local CTFd admin login to read account names, roles, and status. The report contains no login credentials or email addresses. Dartex sends source summaries to inference and uses the uploaded facts to build the wiki pages.
@@ -123,6 +135,7 @@ node tests/e2e/lab.mjs
 node tests/e2e/environments.mjs
 node tests/e2e/collection.mjs
 node tests/e2e/environment-management.mjs
+node tests/e2e/mariadb.mjs
 ```
 
 Run the original suites on a disposable, unconfigured lab before enabling sign-in. The collection suite launches a separate console on port 8745 and a deterministic inference fixture on the lab network. It never installs a real cron entry or contacts a live provider.

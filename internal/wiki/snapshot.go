@@ -192,3 +192,28 @@ func (s Snapshot) AddInventory(source Source, host bool, section string) {
 	}
 	s.Pages[id] = p
 }
+
+// AddMariaDBInventory joins SQL observations to the datastore already used by
+// the corresponding health source when both checks target the same service.
+func (s Snapshot) AddMariaDBInventory(source Source, existing string) string {
+	observedAsset := "datastores/" + source.ID
+	p, found := s.Pages[existing]
+	if !found {
+		p = page(observedAsset, source.Target, "MariaDB datastore in this environment.", "overview",
+			option("Review access for the affected database identity.", "Changing an application account can interrupt database access.", "Check current application connections and verify approved consumers still work."))
+	} else {
+		p.Purpose = "MariaDB datastore with availability and read-only SQL metadata."
+	}
+	for _, value := range source.Facts {
+		if value.Asset != observedAsset || value.Link != "" {
+			continue
+		}
+		switch value.Field {
+		case lab.Auth, lab.Accounts, lab.Software, lab.Inventory:
+			value.Asset = p.ID
+			p.Facts = append(p.Facts, Evidence{value, source.ID})
+		}
+	}
+	s.Pages[p.ID] = p
+	return p.ID
+}

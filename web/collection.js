@@ -39,16 +39,18 @@ function newSource(){
  show(`<h2>Add source</h2><form class="c-form" data-form="register">
  <p>${esc(environment(activeEnv()).Name)}</p>
  <label>Host or source name<input required name="Target" placeholder="reports-02" maxlength="81"></label>
- <label>Collection method<select name="Method">${options({cron:'Host cron job',manual:'Manual upload',inventory:'Asset inventory upload',aws:'AWS role with web identity',...(state.HealthTargets?.length?{health:'Service health check'}:{})})}</select></label>
+ <label>Collection method<select name="Method">${options({cron:'Host cron job',manual:'Manual upload',inventory:'Asset inventory upload',aws:'AWS role with web identity',...(state.HealthTargets?.length?{health:'Service health check'}:{}),...(state.MariaDBTargets?.length?{mariadb:'MariaDB'}:{})})}</select></label>
  <div id="c-method"></div>${submit('Register source')}</form>`)
  const method=$('detail').querySelector('[name=Method]')
  method.onchange=()=>{
   const target=$('detail').querySelector('[name=Target]')
-  target.disabled=method.value==='health'
+  target.disabled=['health','mariadb'].includes(method.value)
   target.closest('label').hidden=target.disabled
-  if(method.value==='health'){
-   $('c-method').innerHTML=`<label>Approved target<select name="Probe">${options(Object.fromEntries(state.HealthTargets.map(t=>[t.ID,t.Name])))}</select></label>
-   <p>Runs the read-only availability check configured for this service.</p>`
+  if(target.disabled){
+   const isDB=method.value==='mariadb'
+   const targets=isDB?state.MariaDBTargets:state.HealthTargets
+   const help=isDB?'Reads MariaDB server settings and schema counts with the configured inventory login.':'Runs the read-only availability check configured for this service.'
+   $('c-method').innerHTML=`<label>Approved target<select name="Probe">${options(Object.fromEntries(targets.map(t=>[t.ID,t.Name])))}</select></label><p>${help}</p>`
    return
   }
   if(method.value==='inventory'){

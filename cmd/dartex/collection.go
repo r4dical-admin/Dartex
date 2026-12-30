@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/pocketbase/dbx"
@@ -432,13 +433,24 @@ func (s *Server) buildTree(env lab.Environment, at string, sources []wiki.Source
 	servicePages := map[string]string{}
 	for _, source := range sources {
 		reg, ok := s.state.Registered[source.ID]
-		if !ok || reg.Method == "inventory" {
+		if !ok || reg.Method == "inventory" || reg.Method == "mariadb" {
 			continue
 		}
 		tree.AddInventory(source, reg.isHost(), reg.Section)
 		if reg.Method == "health" {
 			servicePages[reg.Probe] = reg.Section + "/" + source.ID
 		}
+	}
+	for _, source := range sources {
+		reg := s.state.Registered[source.ID]
+		if reg.Method != "mariadb" {
+			continue
+		}
+		pageID := servicePages[reg.Probe]
+		if !strings.HasPrefix(pageID, "datastores/") {
+			pageID = ""
+		}
+		servicePages[reg.Probe] = tree.AddMariaDBInventory(source, pageID)
 	}
 	for _, source := range sources {
 		if snapshot := s.state.Sources[source.ID].Result.Inventory; snapshot != nil {

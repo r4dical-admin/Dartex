@@ -67,6 +67,9 @@ func (s *Server) syncRegistrations() {
 		case "health":
 			target := s.healthTargets[reg.Probe]
 			p.Read = func(ctx context.Context) (lab.Result, error) { return target.read(ctx, reg.Section+"/"+id) }
+		case "mariadb":
+			target := s.mariaDBTargets[reg.Probe]
+			p.Read = func(ctx context.Context) (lab.Result, error) { return target.read(ctx, "datastores/"+id) }
 		}
 		s.configured[id] = true
 		s.instances = append(s.instances, p)
@@ -119,22 +122,41 @@ var targetPattern = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
 func (s *Server) sourceAction(env lab.Environment, in action) (any, error) {
 	if in.Action == "register" {
 		target := s.healthTargets[in.Probe]
-		if in.Method == "health" {
+		database := s.mariaDBTargets[in.Probe]
+		switch in.Method {
+		case "health":
 			if target.ID == "" {
 				return nil, errors.New("Select an approved service health target.")
 			}
 			in.Target = target.Name
-			for id, reg := range s.state.Registered {
-				if reg.Probe == target.ID && s.state.Sources[id].Environment == env.ID {
-					return nil, errors.New("This service health target is already registered in this environment.")
-				}
+		case "mariadb":
+			if database.ID == "" {
+				return nil, errors.New("Select an approved MariaDB target.")
 			}
+			if os.Getenv(database.PasswordEnv) == "" {
+				return nil, errors.New("Configure the MariaDB collector password in the server first.")
+			}
+			in.Target = database.Name
 		}
 		if !targetPattern.MatchString(in.Target) {
 			return nil, errors.New("Use a short host name or label with letters, numbers, periods, hyphens or underscores.")
 		}
 		for _, o := range s.state.Sources {
-			if o.Environment == env.ID && strings.EqualFold(o.Target, in.Target) && !(in.Method == "health" && s.state.Registered[o.ID].Method == "health") {
+			if o.Environment != env.ID {
+				continue
+			}
+			prior := s.state.Registered[o.ID]
+			if (in.Method == "health" || in.Method == "mariadb") && prior.Method == in.Method && prior.Probe == in.Probe {
+				return nil, errors.New("This collector is already registered for the target in this environment.")
+			}
+			if !strings.EqualFold(o.Target, in.Target) {
+				continue
+			}
+			healthChecks := in.Method == "health" && prior.Method == "health"
+			sameDatastore := prior.Section == "datastores" && prior.Probe == in.Probe
+			sharedDB := sameDatastore && ((in.Method == "mariadb" && prior.Method == "health") ||
+				(in.Method == "health" && target.Section == "datastores" && prior.Method == "mariadb"))
+			if !healthChecks && !sharedDB {
 				return nil, errors.New("This target already exists in this environment.")
 			}
 		}
@@ -161,6 +183,13 @@ func (s *Server) sourceAction(env lab.Environment, in action) (any, error) {
 			reg.Probe, reg.Section = target.ID, target.Section
 			o.PluginID, o.Name, o.Host = serviceHealthPlugin, "Service health", false
 			o.Source = map[string]string{"http": "HTTP health check", "tcp": "TCP reachability"}[target.Kind]
+			if _, exists := s.state.Plugins[o.PluginID]; !exists {
+				s.state.Plugins[o.PluginID] = true
+			}
+		case "mariadb":
+			reg.Probe, reg.Section = database.ID, "datastores"
+			o.PluginID, o.Name, o.Host = mariaDBPlugin, "MariaDB", false
+			o.Source = "Read-only SQL metadata"
 			if _, exists := s.state.Plugins[o.PluginID]; !exists {
 				s.state.Plugins[o.PluginID] = true
 			}

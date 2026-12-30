@@ -52,16 +52,17 @@ type Server struct {
 	analysisSerial int
 	cancelAnalysis context.CancelFunc
 	sync.Mutex
-	app           *core.BaseApp
-	state         State
-	running       bool
-	active        map[string]context.CancelFunc
-	generation    map[string]int
-	environments  []lab.Environment
-	catalog       map[string]environmentRecord
-	healthTargets map[string]healthTarget
-	instances     []lab.Instance
-	configured    map[string]bool
+	app            *core.BaseApp
+	state          State
+	running        bool
+	active         map[string]context.CancelFunc
+	generation     map[string]int
+	environments   []lab.Environment
+	catalog        map[string]environmentRecord
+	healthTargets  map[string]healthTarget
+	mariaDBTargets map[string]mariaDBTarget
+	instances      []lab.Instance
+	configured     map[string]bool
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
@@ -167,12 +168,18 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	archived := []lab.Environment{}
 	healthOptions := []healthTargetOption{}
+	mariaDBOptions := []healthTargetOption{}
 	if actor.Role == "admin" {
 		archived = s.listEnvironments(true)
 		for _, target := range s.healthTargets {
 			healthOptions = append(healthOptions, healthTargetOption{ID: target.ID, Name: target.Name})
 		}
-		slices.SortFunc(healthOptions, func(a, b healthTargetOption) int { return strings.Compare(a.ID, b.ID) })
+		for _, target := range s.mariaDBTargets {
+			mariaDBOptions = append(mariaDBOptions, healthTargetOption{ID: target.ID, Name: target.Name})
+		}
+		byID := func(a, b healthTargetOption) int { return strings.Compare(a.ID, b.ID) }
+		slices.SortFunc(healthOptions, byID)
+		slices.SortFunc(mariaDBOptions, byID)
 	}
 	json.NewEncoder(w).Encode(struct {
 		State
@@ -182,7 +189,8 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) {
 		Environments         []lab.Environment
 		ArchivedEnvironments []lab.Environment
 		HealthTargets        []healthTargetOption
-	}{view, actor, analyzing, s.running, s.visibleEnvironments(actor), archived, healthOptions})
+		MariaDBTargets       []healthTargetOption
+	}{view, actor, analyzing, s.running, s.visibleEnvironments(actor), archived, healthOptions, mariaDBOptions})
 }
 func (s *Server) available(id string) bool {
 	o := s.state.Sources[id]
@@ -271,6 +279,8 @@ func (s *Server) change(w http.ResponseWriter, r *http.Request) {
 				name, ok = "Host capacity", true
 			case serviceHealthPlugin:
 				name, ok = "Service health", true
+			case mariaDBPlugin:
+				name, ok = "MariaDB", true
 			case inventoryPlugin:
 				name, ok = "Asset inventory", true
 			}
@@ -638,7 +648,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	s := &Server{app: app, active: map[string]context.CancelFunc{}, generation: map[string]int{}, healthTargets: targets}
+	databases, err := loadMariaDBTargets(os.Getenv("DARTEX_MARIADB_TARGETS"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	s := &Server{app: app, active: map[string]context.CancelFunc{}, generation: map[string]int{}, healthTargets: targets, mariaDBTargets: databases}
 	if err := s.load(); err != nil {
 		log.Fatal(err)
 	}
