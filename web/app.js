@@ -40,7 +40,25 @@ function show(html){$('detail').innerHTML=html;$('modal').showModal()}
 function sourceCard(o){
  return '<div class="source"><div><b>'+esc(o.Name)+'</b> '+status(o)+'</div><p>'+esc(o.Failure||o.Result.Summary||'Run mapping to collect evidence.')+'</p>'+
  (o.Failure && o.Observed?'<p>Earlier observation · '+esc(o.Result.Summary)+'</p>':'')+
- '<small>'+esc(environment(o.Environment).Name)+' / '+esc(o.Target)+'<br>'+esc(o.Source)+'<br>'+date(o.Observed)+' · '+o.Calls+' checks</small></div>'
+ '<small>'+esc(environment(o.Environment).Name)+' / '+esc(o.Target)+'<br>'+esc(o.Source)+'<br>Instance ID · '+esc(o.ID)+'<br>'+date(o.Observed)+' · '+o.Calls+' checks</small>'+pqcSection(o)+'</div>'
+}
+function pqcSection(source){
+ const surfaces=source.Result.PQC||[]
+ const retained=surfaces.length&&!live(source)
+ return '<details class="pqc-detail"><summary>Post-quantum cryptography (PQC)</summary>'+
+  (retained?'<p>Retained evidence · '+esc(date(source.Observed))+'</p>':'')+
+  (surfaces.length?surfaces.map(surface=>{
+   const evidence={Configured:surface.Configured,Reported:surface.Reported,Observed:surface.Observed}
+   const cert=surface.Observed?.Certificates?.[0]||surface.Reported?.Certificates?.[0]||surface.Configured?.Certificates?.[0]
+   const group=surface.Observed?.KeyExchange
+   const cipher=surface.Observed?.Cipher
+   return '<section class="pqc-surface"><b>'+esc(surface.Protocol)+' · '+esc(surface.Location)+'</b> '+badge(surface.Verdict)+
+    '<p>'+esc(surface.Reason)+'</p>'+
+    (group?'<p>Negotiated key exchange · '+esc(group)+'</p>':'')+
+    (cipher?'<p>Negotiated cipher · '+esc(cipher)+'</p>':'')+
+    (cert?'<p>Certificate · '+esc(cert.Subject||cert.SHA256)+'</p>':'')+
+    '<details><summary>Raw evidence</summary><pre>'+esc(JSON.stringify(evidence,null,2))+'</pre></details></section>'
+  }).join(''):'<p>Unknown · This instance has no collected PQC evidence.</p>')+'</details>'
 }
 function evidence(ids){
  const cards=ids.split(',').map(id=>sourceCard(state.Sources[id])).join('')
@@ -159,7 +177,7 @@ function pluginGroup(group){
  const children=group.map(o=>{
   const scope=environment(o.Environment).Name+' / '+o.Target
   return '<div class="plugin instance" data-instance="'+o.ID+'"><button data-evidence="'+o.ID+'"><b>'+esc(scope)+'</b><small>'+esc(o.Source)+' · '+date(o.Observed)+'</small></button>'+
-   status(o)+'<small>'+o.Calls+' checks</small>'+switcher(name+' · '+scope,'instance',o.Enabled,o.ID)+'</div>'
+   status(o)+'<small>'+o.Calls+' checks</small>'+switcher(name+' · '+scope,'instance',o.Enabled,o.ID)+'</div>'+pqcSection(o)
  }).join('')
  return '<div class="plugin"><button class="expand" data-group="'+id+'" aria-expanded="'+open+'" aria-controls="instances-'+id+'"><b>'+esc(name)+'</b><small>'+esc(targets)+'</small></button>'+
   summary+'<small>'+group.reduce((total,o)=>total+o.Calls,0)+' checks</small>'+switcher(name,'plugin',state.Plugins[id],id)+'</div>'+

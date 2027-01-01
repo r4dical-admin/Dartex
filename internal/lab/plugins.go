@@ -24,6 +24,7 @@ type Result struct {
 	Proof     bool
 	Facts     []Fact
 	Inventory *InventorySnapshot `json:",omitempty"`
+	PQC       []PQCSurface       `json:",omitempty"`
 }
 
 func result(summary string, proof bool, facts ...Fact) Result {
@@ -73,6 +74,7 @@ func readHost(ctx context.Context, keyDir, endpoint, target string) (Result, err
 	}
 	client := ssh.NewClient(c, ch, req)
 	defer client.Close()
+	pqc := sshPQC(keyDir, endpoint, c, pub)
 	session, err := client.NewSession()
 	if err != nil {
 		return Result{}, err
@@ -85,7 +87,7 @@ func readHost(ctx context.Context, keyDir, endpoint, target string) (Result, err
 			return Result{}, unexpected
 		}
 		return result("The pinned SSH endpoint confirmed the Linux host edge-01.", true,
-			sshFacts(keyDir, "hosts/edge-01", "users/edge-inventory", key.PublicKey())...), nil
+			sshFacts(keyDir, "hosts/edge-01", "users/edge-inventory", key.PublicKey())...).WithPQC(pqc), nil
 	}
 	stdout, err := session.StdoutPipe()
 	if err != nil {
@@ -111,7 +113,43 @@ func readHost(ctx context.Context, keyDir, endpoint, target string) (Result, err
 		fact("hosts/app-01", Access, "Reports uses the report-reader role on orders. The PostgreSQL collector verifies the grant.", "users/report-reader"),
 		fact("services/reports", Accounts, "Configured PostgreSQL role: report-reader.", "users/report-reader"),
 		fact("services/reports", Access, "Database binding points to orders on db-01.", "datastores/orders"))
-	return result("Reports on app-01 connected to orders on db-01 as report-reader.", true, facts...), nil
+	return result("Reports on app-01 connected to orders on db-01 as report-reader.", true, facts...).WithPQC(pqc), nil
+}
+
+func sshPQC(keyDir, endpoint string, conn ssh.Conn, public ssh.PublicKey) PQCSurface {
+	out := PQCSurface{ID: "transport", Protocol: "SSH", Location: endpoint,
+		Observed: &PQCObservation{PeerKey: public.Type() + " " + ssh.FingerprintSHA256(public)}}
+	if peer, ok := conn.(ssh.AlgorithmsConnMetadata); ok {
+		chosen := peer.Algorithms()
+		out.Observed.KeyExchange = chosen.KeyExchange
+		out.Observed.Cipher = "read " + chosen.Read.Cipher + " / write " + chosen.Write.Cipher
+		out.Observed.PeerKey = chosen.HostKey + " " + ssh.FingerprintSHA256(public)
+	}
+	file, err := os.Open(keyDir + "/pqc-sshd")
+	if err != nil {
+		return out
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, 8193))
+	if err != nil || len(raw) > 8192 {
+		return out
+	}
+	settings := map[string]string{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		key, value, _ := strings.Cut(line, " ")
+		switch key {
+		case "ciphers", "kexalgorithms", "hostkeyalgorithms", "macs":
+			settings[key] = value
+		}
+	}
+	groups := algorithmList(settings["kexalgorithms"])
+	out.Configured = &PQCConfiguration{Source: "Effective sshd configuration captured at fixture startup",
+		Settings: settings, EnabledGroups: groups, GroupsComplete: len(groups) > 0, TransportRequired: true}
+	return out
+}
+
+func algorithmList(value string) []string {
+	return strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ':' || r == ' ' })
 }
 
 // Use a bounded account activity summary from the fixed SSH command. The
@@ -179,7 +217,34 @@ func postgres(ctx context.Context) (Result, error) {
 		message = "report-reader can read daily_totals. The control role report-auditor has no SELECT grant."
 	}
 	facts = append(facts, fact(orders, Access, message, reader), fact(reader, Access, message, orders))
-	return result(message, allowed, facts...), nil
+	pqc := PQCSurface{ID: "transport", Protocol: "TLS", Location: "db:5432",
+		Observed: &PQCObservation{Plaintext: true}}
+	if rows, err := db.Query(ctx, `SELECT name, setting FROM pg_settings
+		WHERE name IN ('ssl', 'ssl_ciphers', 'ssl_min_protocol_version', 'ssl_max_protocol_version',
+		'ssl_groups', 'ssl_ecdh_curve', 'ssl_tls13_ciphers', 'ssl_cert_file', 'ssl_ca_file') ORDER BY name`); err == nil {
+		settings, err := pgx.CollectRows(rows, pgSetting)
+		if err == nil {
+			values := settingsMap(settings)
+			pqc.Configured = &PQCConfiguration{Source: "pg_settings", Settings: values,
+				PlaintextOnly: values["ssl"] == "off", EnabledGroups: algorithmList(values["ssl_groups"])}
+		}
+	}
+	return result(message, allowed, facts...).WithPQC(pqc), nil
+}
+
+type stringPair struct{ name, value string }
+
+func pgSetting(row pgx.CollectableRow) (value stringPair, err error) {
+	err = row.Scan(&value.name, &value.value)
+	return
+}
+
+func settingsMap(values []stringPair) map[string]string {
+	settings := make(map[string]string, len(values))
+	for _, pair := range values {
+		settings[pair.name] = pair.value
+	}
+	return settings
 }
 func proxy(host, name string) func(context.Context) (Result, error) {
 	return func(ctx context.Context) (Result, error) {
@@ -197,13 +262,13 @@ func proxy(host, name string) func(context.Context) (Result, error) {
 				return Result{}, unexpected
 			}
 			message := "NGINX on edge-01 served the static Dartex website with HTTP 200."
-			return result(message, true, fact("services/website", Services, message)), nil
+			return result(message, true, fact("services/website", Services, message)).WithPQC(HTTPPQC(req.URL.String(), res.TLS)), nil
 		}
 		if res.Header.Get("X-Lab-Proxy") != name || (res.StatusCode != 200 && res.StatusCode != 403) {
 			return Result{}, unexpected
 		}
 		message := fmt.Sprintf("%s reached Reports on app-01. The app returned HTTP %d.", name, res.StatusCode)
-		return result(message, true, fact("services/"+host, Services, message, "services/reports")), nil
+		return result(message, true, fact("services/"+host, Services, message, "services/reports")).WithPQC(HTTPPQC(req.URL.String(), res.TLS)), nil
 	}
 }
 func inventory(ctx context.Context) (Result, error) {
@@ -211,12 +276,13 @@ func inventory(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	ctx, tlsState := TraceTLS(ctx)
 	list, err := client.ListBuckets(ctx, &s3.ListBucketsInput{})
 	if err != nil {
 		return Result{}, err
 	}
 	message := fmt.Sprintf("Read-only inventory · %d buckets returned by AWS Emulator.", len(list.Buckets))
-	return result(message, true, fact("network/aws", Inventory, message)), nil
+	return result(message, true, fact("network/aws", Inventory, message)).WithPQC(HTTPPQC("https://aws:9297", tlsState())), nil
 }
 
 func get(ctx context.Context, client *http.Client, url, auth string, out any) error {
@@ -236,6 +302,7 @@ func get(ctx context.Context, client *http.Client, url, auth string, out any) er
 	return json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(out)
 }
 func kube(ctx context.Context) (Result, error) {
+	ctx, tlsState := TraceTLS(ctx)
 	client, err := Client("/kube/ca", "kube")
 	if err != nil {
 		return Result{}, err
@@ -309,7 +376,7 @@ func kube(ctx context.Context) (Result, error) {
 			facts = append(facts, fact(cluster, Jobs, "The Kubernetes API returned no matching reports-refresh CronJob with the expected run-as identity."))
 		}
 	}
-	return result(message, true, facts...), nil
+	return result(message, true, facts...).WithPQC(HTTPPQC("https://kube:6443", tlsState())), nil
 }
 func okta(ctx context.Context) (Result, error) {
 	var members, users []struct{ ID string }
@@ -343,7 +410,7 @@ func okta(ctx context.Context) (Result, error) {
 		fact("overview", Users, group, alex),
 		fact(directory, Users, group, alex),
 		fact(alex, Users, group, directory),
-		fact(alex, Access, assignment, "services/reports")), nil
+		fact(alex, Access, assignment, "services/reports")).WithPQC(HTTPPQC("http://okta:8080", nil)), nil
 }
 func rpc(ctx context.Context, id int, method string, params any) (json.RawMessage, error) {
 	msg := map[string]any{"jsonrpc": "2.0", "method": method, "params": params}
@@ -400,9 +467,10 @@ func cloudflare(ctx context.Context) (Result, error) {
 	for _, r := range records {
 		if r.Name == "reports.example.test" && r.Type == "CNAME" && r.Content == "nginx" {
 			message := "reports.example.test points to nginx in the synthetic DNS zone."
-			return result(message, true, fact("network/dns", Inventory, message, "services/nginx")), nil
+			return result(message, true, fact("network/dns", Inventory, message, "services/nginx")).
+				WithPQC(HTTPPQC("http://cloudflare:8080/mcp", nil)), nil
 		}
 	}
 	message := "No matching route in the synthetic zone."
-	return result(message, false, fact("network/dns", Inventory, message)), nil
+	return result(message, false, fact("network/dns", Inventory, message)).WithPQC(HTTPPQC("http://cloudflare:8080/mcp", nil)), nil
 }

@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {chromium} from 'playwright-core'
+import {fixtureCertificate} from './fixture-certificate.mjs'
 
 const runtime = process.env.DARTEX_RUNTIME || 'podman'
 const image = process.env.DARTEX_SSO_TEST_IMAGE || 'localhost/dartex:beta'
@@ -114,9 +115,7 @@ async function browserSignIn(context, mode) {
 }
 
 try {
-  writeFileSync(join(folder, 'openssl.cnf'), `[req]\ndistinguished_name = dn\nprompt = no\nx509_extensions = cert\n[dn]\nCN = ${issuerHost}\n[cert]\nsubjectAltName = DNS:${issuerHost}\nbasicConstraints = critical, CA:TRUE\n`)
-  execFileSync('openssl', ['req', '-new', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-config',
-    join(folder, 'openssl.cnf'), '-keyout', join(folder, 'key.pem'), '-out', join(folder, 'cert.pem')], {stdio:'ignore'})
+  fixtureCertificate(folder, issuerHost)
   writeFileSync(join(folder, 'provider.cjs'), provider)
   writeFileSync(join(folder, 'secret'), secret, {mode:0o600})
   run('network', 'create', name)

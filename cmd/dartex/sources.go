@@ -100,6 +100,7 @@ func cloudCount(ctx context.Context, id string, r Registration) (lab.Result, err
 		return lab.Result{}, denied
 	}
 	c := session.Credentials
+	ctx, tlsState := lab.TraceTLS(ctx)
 	storage := s3.New(s3.Options{Region: r.Region, RetryMaxAttempts: 1, Credentials: credentials.NewStaticCredentialsProvider(aws.ToString(c.AccessKeyId), aws.ToString(c.SecretAccessKey), aws.ToString(c.SessionToken))})
 	pages := s3.NewListBucketsPaginator(storage, &s3.ListBucketsInput{MaxBuckets: aws.Int32(1000)})
 	count := 0
@@ -110,7 +111,13 @@ func cloudCount(ctx context.Context, id string, r Registration) (lab.Result, err
 		}
 		count += len(page.Buckets)
 	}
-	return health("network/"+id, fmt.Sprintf("%d buckets visible to the configured role", count)), nil
+	location := "Approved AWS S3 inventory"
+	state := tlsState()
+	if state != nil && state.ServerName != "" {
+		location = "https://" + state.ServerName
+	}
+	return health("network/"+id, fmt.Sprintf("%d buckets visible to the configured role", count)).
+		WithPQC(lab.HTTPPQC(location, state)), nil
 }
 func health(asset, summary string) lab.Result {
 	return lab.Result{Summary: summary, Facts: []lab.Fact{{Asset: asset, Field: lab.Inventory, Text: summary}}}
@@ -269,6 +276,7 @@ func (s *Server) accept(env lab.Environment, id string, v Report, trigger string
 		}
 		o.Result = health("hosts/"+id, summary)
 	}
+	s.pqcEvidence().apply(env.ID, id, &o.Result)
 	reg.Reported = v.At
 	o.Observed = v.At.UTC().Format(time.RFC3339Nano)
 	o.NeedsRefresh = false

@@ -112,6 +112,9 @@ def start(names):
                 if os.getenv(key):
                     secret=Path(os.environ[key]).resolve(strict=True)
                     options.extend(["-v",f"{secret}:/run/{name}:ro","-e",f"{key}=/run/{name}"])
+            if os.getenv("DARTEX_PQC_EVIDENCE_FILE"):
+                evidence=Path(os.environ["DARTEX_PQC_EVIDENCE_FILE"]).resolve(strict=True)
+                options.extend(["-v",f"{evidence}:/run/dartex-pqc.json:ro","-e","DARTEX_PQC_EVIDENCE_FILE=/run/dartex-pqc.json"])
         run("run","-d","--name",container,"--network",network,"--network-alias",name,*options,*services[name])
         if name=="preview":
             wait_for("8743/","Dartex")

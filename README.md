@@ -70,6 +70,10 @@ Use local accounts or [OpenID Connect single sign-on](docs/SSO.md). Dartex admin
 
 The optional [private Dartex MCP](docs/MCP.md) gives authorized clients wiki search, asset evidence, collection coverage and on-demand refreshes of approved collectors. Dartex uses OAuth for MCP authentication and PocketBase roles for environment access.
 
+## Post-quantum cryptography inventory
+
+Each collector instance has a [PQC subsection](docs/PQC.md) for raw configuration and connection evidence, certificate metadata and a verdict for each observed listener or route.
+
 ## Where data lives
 
 All application storage stays on local container volumes.

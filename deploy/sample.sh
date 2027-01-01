@@ -9,8 +9,12 @@ cp /ssh/id.pub /etc/ssh/authorized
 mkdir -p /ssh/activity
 chown inventory /ssh/activity
 chmod 0700 /ssh/activity
-/usr/sbin/sshd -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
+set -- -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
   -o AllowUsers=inventory -o DisableForwarding=yes -o PermitTTY=no \
   -o AuthorizedKeysFile=/etc/ssh/authorized -o HostKey=/etc/ssh/ssh_host_ed25519_key \
   -o 'ForceCommand=/usr/local/bin/ssh-inventory app'
+if effective=$(/usr/sbin/sshd -T "$@"); then
+  printf '%s\n' "$effective" | awk '$1 ~ /^(ciphers|kexalgorithms|hostkeyalgorithms|macs)$/' > /ssh/pqc-sshd
+fi
+/usr/sbin/sshd "$@"
 exec /usr/local/bin/sample

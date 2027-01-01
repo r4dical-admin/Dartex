@@ -52,19 +52,20 @@ type Server struct {
 	analysisSerial int
 	cancelAnalysis context.CancelFunc
 	sync.Mutex
-	app            *core.BaseApp
-	state          State
-	running        bool
-	active         map[string]context.CancelFunc
-	generation     map[string]int
-	environments   []lab.Environment
-	catalog        map[string]environmentRecord
-	healthTargets  map[string]healthTarget
-	mariaDBTargets map[string]mariaDBTarget
-	instances      []lab.Instance
-	configured     map[string]bool
-	mcp            *mcpConfig
-	sso            *ssoConfig
+	app             *core.BaseApp
+	state           State
+	running         bool
+	active          map[string]context.CancelFunc
+	generation      map[string]int
+	environments    []lab.Environment
+	catalog         map[string]environmentRecord
+	healthTargets   map[string]healthTarget
+	mariaDBTargets  map[string]mariaDBTarget
+	instances       []lab.Instance
+	configured      map[string]bool
+	mcp             *mcpConfig
+	sso             *ssoConfig
+	pqcEvidenceFile string
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
@@ -348,6 +349,7 @@ func (s *Server) mapLabRun(jobs map[string]int, trigger, schedule string, run *m
 	s.Lock()
 	instances := append([]lab.Instance(nil), s.instances...)
 	s.Unlock()
+	pqcEvidence := s.pqcEvidence()
 	readings := map[string]Observation{}
 	for _, p := range instances {
 		s.Lock()
@@ -371,6 +373,9 @@ func (s *Server) mapLabRun(jobs map[string]int, trigger, schedule string, run *m
 		s.Unlock()
 		result, err := p.Read(ctx)
 		cancel()
+		if err == nil {
+			pqcEvidence.apply(p.Environment, p.ID, &result)
+		}
 		s.Lock()
 		delete(s.active, p.ID)
 		if err == nil {
@@ -503,6 +508,7 @@ func (s *Server) publish(env lab.Environment, summary string) (string, error) {
 		sources = append(sources, wiki.Source{
 			ID: o.ID, Plugin: o.Name, Target: o.Target, Status: status,
 			Observed: o.Observed, Summary: strings.TrimSpace(o.Result.Summary + " " + o.Failure), Facts: o.Result.Facts,
+			PQC: o.Result.PQC,
 		})
 	}
 	// Observation times do not create a new revision when configuration and
@@ -694,6 +700,7 @@ func main() {
 		log.Fatal(err)
 	}
 	s := &Server{app: app, active: map[string]context.CancelFunc{}, generation: map[string]int{}, healthTargets: targets, mariaDBTargets: databases, mcp: mcp, sso: sso}
+	s.pqcEvidenceFile = os.Getenv("DARTEX_PQC_EVIDENCE_FILE")
 	if err := s.load(); err != nil {
 		log.Fatal(err)
 	}

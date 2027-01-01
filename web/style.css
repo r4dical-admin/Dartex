@@ -37,6 +37,12 @@ h1{font-size:clamp(1.65rem,3vw,2.125rem);letter-spacing:-.04em;line-height:1.2;m
 h2{font-size:1.17rem;letter-spacing:-.02em}
 h2 span{font-size:.87rem;margin-left:10px;color:var(--muted);font-weight:500}
 .panel,dialog,.coverage{background:white;border:1px solid var(--border);border-radius:13px;box-shadow:0 2px 5px #18223304;overflow:hidden}
+.pqc-detail{padding:10px 16px;border-top:1px solid var(--border);overflow-wrap:anywhere}
+.pqc-detail summary{cursor:pointer;font-weight:650}
+.pqc-detail p{margin:6px 0}
+.pqc-surface{padding:10px 0}
+.pqc-surface+.pqc-surface{border-top:1px solid var(--border)}
+.pqc-detail pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .bar{padding:16px 22px;border-bottom:1px solid var(--border);flex-wrap:wrap}
 .tabs{padding:0 20px;justify-content:start;gap:24px}
 .tabs button{font-size:.92rem;font-weight:550;color:var(--muted);padding:16px 0 14px;border-bottom:3px solid transparent}

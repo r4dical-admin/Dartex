@@ -2,9 +2,11 @@ package lab
 
 import (
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"time"
 
@@ -23,8 +25,16 @@ func MariaDB(ctx context.Context, asset string, config MariaDBConfig) (Result, e
 	settings.Net, settings.Addr = "tcp", config.Address
 	settings.User, settings.Passwd = config.Username, config.Password
 	settings.Timeout, settings.ReadTimeout, settings.WriteTimeout = 4*time.Second, 4*time.Second, 4*time.Second
+	var tlsObservation *PQCObservation
 	if !config.PrivateNetwork {
-		settings.TLSConfig = "true"
+		host, _, err := net.SplitHostPort(config.Address)
+		if err != nil {
+			return Result{}, err
+		}
+		settings.TLS = &tls.Config{ServerName: host, VerifyConnection: func(state tls.ConnectionState) error {
+			tlsObservation = TLSObservation(state)
+			return nil
+		}}
 	}
 	connector, err := mysql.NewConnector(settings)
 	if err != nil {
@@ -48,7 +58,44 @@ func MariaDB(ctx context.Context, asset string, config MariaDBConfig) (Result, e
 		return Result{}, errors.New("The configured server did not identify itself as MariaDB.")
 	}
 
-	return mariaDBInventory(ctx, tx, asset, config, version, principal, requireTLS)
+	inventory, err := mariaDBInventory(ctx, tx, asset, config, version, principal, requireTLS)
+	if err != nil {
+		return inventory, err
+	}
+	return inventory.WithPQC(mariaDBPQC(ctx, tx, config, requireTLS, tlsObservation)), nil
+}
+
+func mariaDBPQC(ctx context.Context, tx *sql.Tx, config MariaDBConfig, requireTLS bool, observation *PQCObservation) PQCSurface {
+	values := mariaDBSettings(ctx, tx, `SHOW GLOBAL VARIABLES WHERE Variable_name IN
+		('have_ssl','ssl_cipher','ssl_cert','ssl_ca','tls_version','version_ssl_library')`)
+	session := mariaDBSettings(ctx, tx, `SHOW SESSION STATUS WHERE Variable_name IN ('Ssl_cipher','Ssl_version')`)
+	if observation == nil {
+		observation = &PQCObservation{Version: session["ssl_version"], Cipher: session["ssl_cipher"], Plaintext: config.PrivateNetwork}
+	}
+	return PQCSurface{ID: "transport", Protocol: "TLS", Location: config.Address,
+		Configured: &PQCConfiguration{Source: "MariaDB server variables", Settings: values,
+			TransportRequired: requireTLS, PlaintextOnly: values["have_ssl"] == "DISABLED" || values["have_ssl"] == "NO"},
+		Observed: observation}
+}
+
+func mariaDBSettings(ctx context.Context, tx *sql.Tx, query string) map[string]string {
+	rows, err := tx.QueryContext(ctx, query)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	values := map[string]string{}
+	for rows.Next() {
+		var key, value string
+		if rows.Scan(&key, &value) != nil {
+			return nil
+		}
+		values[strings.ToLower(key)] = value
+	}
+	if rows.Err() != nil {
+		return nil
+	}
+	return values
 }
 
 func mariaDBInventory(ctx context.Context, tx *sql.Tx, asset string, config MariaDBConfig, version, principal string, requireTLS bool) (Result, error) {

@@ -67,6 +67,7 @@ func (target healthTarget) read(ctx context.Context, asset string) (lab.Result, 
 		return lab.Result{}, errors.New("health target is no longer configured")
 	}
 	var summary string
+	pqc := lab.PQCSurface{ID: "transport", Protocol: "TCP", Location: target.Address}
 	switch target.Kind {
 	case "http":
 		transport := &http.Transport{DisableKeepAlives: true}
@@ -87,6 +88,7 @@ func (target healthTarget) read(ctx context.Context, asset string) (lab.Result, 
 			return lab.Result{}, fmt.Errorf("health endpoint returned HTTP %d", response.StatusCode)
 		}
 		summary = fmt.Sprintf("HTTP %d from the approved health endpoint", response.StatusCode)
+		pqc = lab.HTTPPQC(target.Address, response.TLS)
 	case "tcp":
 		dialer := net.Dialer{Timeout: 5 * time.Second}
 		connection, err := dialer.DialContext(ctx, "tcp", target.Address)
@@ -100,5 +102,5 @@ func (target healthTarget) read(ctx context.Context, asset string) (lab.Result, 
 	}
 	result := health(asset, summary)
 	result.Proof = true
-	return result, nil
+	return result.WithPQC(pqc), nil
 }

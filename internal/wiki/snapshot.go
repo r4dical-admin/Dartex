@@ -9,7 +9,8 @@ import (
 
 type Source struct {
 	ID, Plugin, Target, Status, Observed, Summary string
-	Facts                                         []lab.Fact `json:"-"`
+	Facts                                         []lab.Fact       `json:"-"`
+	PQC                                           []lab.PQCSurface `json:",omitempty"`
 }
 
 type Evidence struct {
