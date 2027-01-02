@@ -23,7 +23,11 @@ func main() {
 					fact("services/website", lab.Services, "NGINX served the project website.")),
 			}
 		}
-		snapshots[env.ID] = wiki.Build(env, "", sources)
+		snapshot := wiki.Build(env, "", sources)
+		if env.ID == "lab" {
+			snapshot.SetAlerting(exampleAlerts(snapshot))
+		}
+		snapshots[env.ID] = snapshot
 	}
 	output, err := json.MarshalIndent(struct {
 		Environments []lab.Environment
@@ -35,6 +39,52 @@ func main() {
 		body, err := web.Assets.ReadFile(filename)
 		must(err)
 		must(os.WriteFile(filepath.Join("website", filename), body, 0644))
+	}
+}
+
+func exampleAlerts(snapshot wiki.Snapshot) map[string]wiki.AlertingReview {
+	evidence := func(pageID, sourceID string, field lab.Field, id string) wiki.AlertEvidence {
+		page := snapshot.Pages[pageID]
+		for _, fact := range page.Facts {
+			if fact.Source == sourceID && fact.Field == field {
+				return wiki.AlertEvidence{ID: id, Page: page.ID, PageTitle: page.Title, Source: sourceID,
+					Plugin: snapshot.Sources[sourceID].Plugin, Field: string(field), Text: fact.Text}
+			}
+		}
+		panic("missing sample alert evidence for " + pageID)
+	}
+	return map[string]wiki.AlertingReview{
+		"overview": {
+			Status: wiki.AlertingReviewed, CoverageGap: "Verify that the directory audit stream records group membership changes.",
+			Recommendations: []wiki.AlertRecommendation{{
+				Title: "Watch for unapproved Reporting group changes", Severity: "medium",
+				Signal: "Directory audit events for the Reporting group", Condition: "A membership change has no matching approved access request.",
+				Rationale: "The directory inventory establishes which membership the responder should verify.",
+				Evidence:  []wiki.AlertEvidence{evidence("overview", "okta", lab.Users, "e1")},
+			}},
+		},
+		"hosts/app-01": {
+			Status: wiki.AlertingReviewed, CoverageGap: "The sample covers one command. Collect SSH authentication events to monitor the rest of the host.",
+			Recommendations: []wiki.AlertRecommendation{{
+				Title: "Watch for changes to the SSH inventory identity", Severity: "medium",
+				Signal:    "Local account configuration and the inventory command activity log",
+				Condition: "The configured inventory account changes without approval, or the command log records a different account.",
+				Rationale: "Both the configured account and the observed inventory activity identify the expected SSH identity.",
+				Evidence: []wiki.AlertEvidence{evidence("hosts/app-01", "linux", lab.Users, "e1"),
+					evidence("hosts/app-01", "linux", lab.Logs, "e2")},
+			}},
+		},
+		"users/report-reader": {
+			Status: wiki.AlertingReviewed, CoverageGap: "Session evidence is unavailable in this example. Verify that PostgreSQL connection logs include the role and client identity before enabling the alert.",
+			Recommendations: []wiki.AlertRecommendation{{
+				Title: "Watch for unexpected report-reader logins", Severity: "high",
+				Signal:    "PostgreSQL connection audit events for report-reader",
+				Condition: "A successful report-reader login comes from outside the reporting app's approved clients.",
+				Rationale: "The role can log in and read daily totals. A new client warrants an access review.",
+				Evidence: []wiki.AlertEvidence{evidence("users/report-reader", "postgresql", lab.Auth, "e1"),
+					evidence("users/report-reader", "postgresql", lab.Access, "e2")},
+			}},
+		},
 	}
 }
 

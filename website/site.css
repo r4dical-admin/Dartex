@@ -66,6 +66,7 @@ details[open] summary:after{content:'−'}
 .sources p{max-width:760px;padding-bottom:24px}
 #response{background:#e6f4ed}
 .response-copy h3:not(:first-child){margin-top:29px}
+.response-copy p+p,.response-copy .button+p{margin-top:12px}
 .response-copy .boundary{font-size:.94rem;border-top:1px solid #b8d5ca;margin:23px 0;padding-top:16px}
 footer{padding:50px 0 65px}
 footer .row{margin-bottom:28px;gap:20px;flex-wrap:wrap}

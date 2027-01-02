@@ -261,7 +261,42 @@
               "Field": "access",
               "Source": "linux"
             }
-          ]
+          ],
+          "Alerting": {
+            "Status": "Reviewed",
+            "CoverageGap": "The sample covers one command. Collect SSH authentication events to monitor the rest of the host.",
+            "Recommendations": [
+              {
+                "Title": "Watch for changes to the SSH inventory identity",
+                "Signal": "Local account configuration and the inventory command activity log",
+                "Condition": "The configured inventory account changes without approval, or the command log records a different account.",
+                "Rationale": "Both the configured account and the observed inventory activity identify the expected SSH identity.",
+                "Severity": "medium",
+                "Evidence": [
+                  {
+                    "ID": "e1",
+                    "Page": "hosts/app-01",
+                    "PageTitle": "app-01",
+                    "Source": "linux",
+                    "Plugin": "Linux / SSH",
+                    "Observed": "",
+                    "Field": "users",
+                    "Text": "inventory is the local account allowed to run this SSH command."
+                  },
+                  {
+                    "ID": "e2",
+                    "Page": "hosts/app-01",
+                    "PageTitle": "app-01",
+                    "Source": "linux",
+                    "Plugin": "Linux / SSH",
+                    "Observed": "",
+                    "Field": "logs",
+                    "Text": "inventory appeared in the authorized inventory command activity log. This sample only covers that account and command."
+                  }
+                ]
+              }
+            ]
+          }
         },
         "hosts/db-01": {
           "ID": "hosts/db-01",
@@ -460,7 +495,32 @@
               "Field": "users",
               "Source": "okta"
             }
-          ]
+          ],
+          "Alerting": {
+            "Status": "Reviewed",
+            "CoverageGap": "Verify that the directory audit stream records group membership changes.",
+            "Recommendations": [
+              {
+                "Title": "Watch for unapproved Reporting group changes",
+                "Signal": "Directory audit events for the Reporting group",
+                "Condition": "A membership change has no matching approved access request.",
+                "Rationale": "The directory inventory establishes which membership the responder should verify.",
+                "Severity": "medium",
+                "Evidence": [
+                  {
+                    "ID": "e1",
+                    "Page": "overview",
+                    "PageTitle": "Reporting lab",
+                    "Source": "okta",
+                    "Plugin": "Okta",
+                    "Observed": "",
+                    "Field": "users",
+                    "Text": "The Reporting group contains Alex in the lab directory."
+                  }
+                ]
+              }
+            ]
+          }
         },
         "services/apache": {
           "ID": "services/apache",
@@ -764,7 +824,42 @@
               "Field": "access",
               "Source": "postgresql"
             }
-          ]
+          ],
+          "Alerting": {
+            "Status": "Reviewed",
+            "CoverageGap": "Session evidence is unavailable in this example. Verify that PostgreSQL connection logs include the role and client identity before enabling the alert.",
+            "Recommendations": [
+              {
+                "Title": "Watch for unexpected report-reader logins",
+                "Signal": "PostgreSQL connection audit events for report-reader",
+                "Condition": "A successful report-reader login comes from outside the reporting app's approved clients.",
+                "Rationale": "The role can log in and read daily totals. A new client warrants an access review.",
+                "Severity": "high",
+                "Evidence": [
+                  {
+                    "ID": "e1",
+                    "Page": "users/report-reader",
+                    "PageTitle": "report-reader",
+                    "Source": "postgresql",
+                    "Plugin": "PostgreSQL",
+                    "Observed": "",
+                    "Field": "auth",
+                    "Text": "The PostgreSQL role can log in."
+                  },
+                  {
+                    "ID": "e2",
+                    "Page": "users/report-reader",
+                    "PageTitle": "report-reader",
+                    "Source": "postgresql",
+                    "Plugin": "PostgreSQL",
+                    "Observed": "",
+                    "Field": "access",
+                    "Text": "SELECT on daily_totals is granted. Session evidence is unavailable."
+                  }
+                ]
+              }
+            ]
+          }
         },
         "users/reports-k8s": {
           "ID": "users/reports-k8s",

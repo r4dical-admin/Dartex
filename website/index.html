@@ -51,7 +51,7 @@
 <article><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3v6m8-6v6M5 9h14v2a7 7 0 0 1-14 0zM12 18v4"/></svg>
 <h3>Collection</h3><p>Run approved collectors on demand or on a schedule. Register several plugins on one host or one plugin on many hosts. Pause an instance, a plugin type or all collection.</p></article>
 <article><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14"/></svg>
-<h3>Environment wiki</h3><p>Follow links between clusters, hosts, users, datastores, services and network assets. See local evidence, inherited settings and mitigation options. Edit the Markdown and revisit earlier revisions.</p></article>
+<h3>Environment wiki</h3><p>Follow links between clusters, hosts, users, datastores, services and network assets. Review their evidence, mitigation options and alerting recommendations. Edit the Markdown and revisit earlier revisions.</p></article>
 <article><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h5v5H4zM15 15h5v5h-5zM4 15h5v5H4zM6.5 9v6M9 6.5h8.5V15"/></svg>
 <h3>Impact map</h3><p>Use the reporting lab’s verified access link to trace direct and second-step effects, review access in reverse and identify dependent services.</p></article>
 <article><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3zm0 6v5m0 2v1"/></svg>
@@ -73,11 +73,13 @@
 </div>
 <div class="response-copy">
 <h3>Before the attack</h3>
+<p>Decide what to watch and how to respond. Dartex uses collected configuration and processed log summaries to suggest what should trigger an alert for each environment or asset. Each recommendation cites the evidence and flags missing telemetry.</p>
 <p>Blocking new logins leaves existing sessions open. Ending a single session interrupts work, and the client may reconnect. Document which services rely on the account, who can approve each option and how to restore normal service.</p>
 <h3>When the alert arrives</h3>
 <p>Start with the prepared options. Recheck the account and active sessions, confirm what has changed and get approval for the smallest effective action. Then verify both containment and service health.</p>
 <p class="boundary">The beta records response decisions. Responders carry out approved changes themselves.</p>
 <a class="button" href="wiki.html#mitigations">Read the lab mitigations</a>
+<p><a href="wiki.html#wiki/lab/users/report-reader?section=alerting">Read a lab alert recommendation</a></p>
 </div>
 </div></section>
 </main>

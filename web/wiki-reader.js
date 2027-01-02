@@ -165,7 +165,8 @@ const wikiReader = (() => {
       let status = 'This revision has no alerting review.'
       if (review?.Status === 'Insufficient evidence') status = 'Current local evidence is insufficient to recommend an alert for this page.'
       if (review?.Status === 'Review unavailable') status = optionsList.length ? 'Some recommendations could not be verified.' : 'The model did not return a valid review for this page.'
-      if (review?.Status === 'Reviewed') status = optionsList.length ? 'AI-generated suggestions for review before enabling alerts.' :
+      if (options.demo) status = 'Synthetic example from the reporting lab wiki.'
+      else if (review?.Status === 'Reviewed') status = optionsList.length ? 'AI-generated suggestions for review before enabling alerts.' :
         'The model recommended no alerts from the evidence reviewed.'
       return '<section class="dw-block" id="wiki-alerting"><h2>Alerting recommendations</h2><p>' + status + '</p>' +
         (review?.Sampled ? '<p>The review used a subset of available evidence.</p>' : '') +
@@ -175,8 +176,8 @@ const wikiReader = (() => {
           quote(option.Condition) + '</dd><dt>Rationale</dt><dd>' + quote(option.Rationale) +
           '</dd></dl><details><summary>Supporting evidence</summary><ul class="dw-facts">' +
           option.Evidence.map(fact => '<li>' + quote(fact.Text) + '<small>' +
-            (fact.Page === p.ID ? quote(p.Title) : assetLink(fact.Page)) + ' · ' + quote(fact.Plugin) + ' · ' +
-            quote(fact.Observed) + '</small></li>').join('') + '</ul></details></section>').join('') + '</section>'
+            (fact.Page === p.ID ? quote(p.Title) : assetLink(fact.Page)) + ' · ' + quote(fact.Plugin) +
+            (fact.Observed ? ' · ' + quote(fact.Observed) : '') + '</small></li>').join('') + '</ul></details></section>').join('') + '</section>'
     }
     function pageContent(p) {
       const overview = p.ID === 'overview'
