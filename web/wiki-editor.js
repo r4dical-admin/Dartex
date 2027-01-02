@@ -122,12 +122,15 @@ const wikiEditor = (() => {
 
   function showEditedPage(edited) {
     const article = document.querySelector('.dw-page')
+    const alerting = article.querySelector('#wiki-alerting')
+    alerting?.remove()
     const collected = document.createElement('details')
     collected.className = 'wiki-collected'
     collected.innerHTML = '<summary>Collected wiki evidence</summary>'
     collected.append(...article.childNodes)
     article.innerHTML = '<p class="dw-meta">Operator-edited Markdown</p><div class="wiki-markdown"></div>'
     article.querySelector('.wiki-markdown').innerHTML = edited.HTML
+    if (alerting) article.append(alerting)
     article.append(collected)
   }
 

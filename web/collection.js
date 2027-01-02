@@ -133,7 +133,11 @@ function settingsPage(){
  <p>Optional. Use these fields for a gateway ID or other routing metadata.</p>
  <label><input type="checkbox" name="UseKey" ${ep?.UseKey?'checked':''}> Use the server’s DARTEX_INFERENCE_KEY</label>
  <p>Keys can only be sent to the URL pinned in DARTEX_INFERENCE_URL. The provider must support JSON responses.</p>
+ <label><input type="checkbox" name="Alerting" ${ep?.Alerting?'checked':''}> Generate wiki alerting recommendations</label>
+ <p>Alerting reviews send selected configuration facts and processed log summaries from this environment to the configured endpoint.</p>
+ ${ep?.Alerting&&a?.AlertingStatus?`<p role="status">Alerting · ${esc(a.AlertingStatus)}</p>`:''}
  <div class="actions"><button class="btn" value="test">Test connection</button>${submit('Save endpoint')}${ep?actionButton('Disconnect','disconnect'):''}${ep&&a?.Pending?.length?actionButton('Retry analysis','retry','',!!state.Analyzing):''}</div>
+ ${ep?.Alerting&&(state.Revisions[id]||a?.Pending?.length)?actionButton('Refresh alerting recommendations','refresh-alerting','',!!state.Analyzing):''}
  ${a?.Attempts?`<small>Next retry · ${date(a.RetryAt)}</small>`:''}</form></div>`
 }
 function signIn(){
@@ -225,7 +229,7 @@ document.addEventListener('submit',async e=>{
   }
   if(action==='endpoint'){
    const test=b?.value==='test'
-   await collect(test?'test':action,{Endpoint:{...values,Timeout:Number(values.Timeout),UseKey:data.has('UseKey')}})
+   await collect(test?'test':action,{Endpoint:{...values,Timeout:Number(values.Timeout),UseKey:data.has('UseKey'),Alerting:data.has('Alerting')}})
    if(test){notice('Connection verified. The model returned a valid review.');return}
   }
   form.removeAttribute('data-dirty')

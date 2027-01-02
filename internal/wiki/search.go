@@ -4,6 +4,12 @@ package wiki
 // and mitigation options. Navigation that appears on every page is excluded.
 func (s Snapshot) SearchContext(page Page, children []string) []string {
 	var content []string
+	if page.Alerting != nil {
+		content = append(content, page.Alerting.CoverageGap)
+		for _, option := range page.Alerting.Recommendations {
+			content = append(content, option.Title, option.Signal, option.Condition, option.Rationale)
+		}
+	}
 	addFact := func(fact Evidence) {
 		source := s.Sources[fact.Source]
 		content = append(content, fact.Text, s.Pages[fact.Link].Title, source.Plugin, source.Status, source.Observed)

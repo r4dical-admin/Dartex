@@ -62,6 +62,8 @@ Use **Search all wiki pages** from any wiki page. Keywords are case-insensitive 
 
 Open the latest revision of a wiki page and select **Edit Markdown** to edit its raw text. **Read page** switches back to the saved page and keeps your draft. Saving creates a wiki revision and preserves your edit across mapping runs. **Collected wiki evidence** shows what the plugins reported. To return to the generated page, load the collected Markdown in the editor and save it.
 
+Each environment and asset page can include **Alerting recommendations** based on its collected configuration and processed logs. Enable the review per environment under **Settings → Inference**. [Alerting configuration and evidence scopes](docs/COLLECTION.md#alerting-recommendations).
+
 ## Console authentication
 
 Use local accounts or [OpenID Connect single sign-on](docs/SSO.md). Dartex administrators assign roles and environment access in **Settings → Dartex users**.

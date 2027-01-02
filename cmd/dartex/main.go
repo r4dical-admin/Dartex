@@ -484,18 +484,13 @@ func (s *Server) mapLabRun(jobs map[string]int, trigger, schedule string, run *m
 	}
 }
 
-func (s *Server) publish(env lab.Environment, summary string) (string, error) {
-	state := s.state
+func (s *Server) wikiSources(env lab.Environment) []wiki.Source {
 	var sources []wiki.Source
-	var body strings.Builder
-	if env.ID == "lab" {
-		fmt.Fprintf(&body, "\n## Account access\n\napp-01 / report-reader → db-01 / orders-pg · SELECT daily_totals · %s\n", state.Access)
-	}
 	for _, p := range s.instances {
-		if p.Environment != env.ID || (s.state.Registered[p.ID].uploadOnly() && state.Sources[p.ID].Observed == "") {
+		if p.Environment != env.ID || (s.state.Registered[p.ID].uploadOnly() && s.state.Sources[p.ID].Observed == "") {
 			continue
 		}
-		o := state.Sources[p.ID]
+		o := s.state.Sources[p.ID]
 		status := "Collected"
 		switch {
 		case !s.available(o.ID) || o.NeedsRefresh:
@@ -511,6 +506,16 @@ func (s *Server) publish(env lab.Environment, summary string) (string, error) {
 			PQC: o.Result.PQC,
 		})
 	}
+	return sources
+}
+
+func (s *Server) publish(env lab.Environment, summary string, alerts map[string]wiki.AlertingReview) (string, error) {
+	state := s.state
+	sources := s.wikiSources(env)
+	var body strings.Builder
+	if env.ID == "lab" {
+		fmt.Fprintf(&body, "\n## Account access\n\napp-01 / report-reader → db-01 / orders-pg · SELECT daily_totals · %s\n", state.Access)
+	}
 	// Observation times do not create a new revision when configuration and
 	// evidence outcomes are unchanged.
 	canonicalSources := append([]wiki.Source(nil), sources...)
@@ -519,6 +524,7 @@ func (s *Server) publish(env lab.Environment, summary string) (string, error) {
 	}
 	canonical := s.buildTree(env, "", canonicalSources)
 	canonical.Analysis = summary
+	canonical.SetAlerting(alerts)
 	facts, err := json.Marshal(canonical)
 	if err != nil {
 		return "", err
@@ -547,11 +553,16 @@ func (s *Server) publish(env lab.Environment, summary string) (string, error) {
 	}
 	snapshot := s.buildTree(env, state.LastRun, sources)
 	snapshot.Analysis = summary
+	snapshot.SetAlerting(alerts)
 	data, err := json.MarshalIndent(snapshot, "", "  ")
 	if err != nil {
 		return "", err
 	}
-	draft, err := s.draftWiki(env.ID, "Mapping "+state.LastRun)
+	message := "Mapping " + state.LastRun
+	if review := state.Analysis[env.ID]; review.AlertingPending && len(review.Pending) == 0 {
+		message = "Alerting review " + now()
+	}
+	draft, err := s.draftWiki(env.ID, message)
 	if err != nil {
 		return "", err
 	}

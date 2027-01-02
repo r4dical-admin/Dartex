@@ -46,6 +46,7 @@ type Page struct {
 	Links                      []Link
 	Mitigations                []Mitigation
 	Facts                      []Evidence
+	Alerting                   *AlertingReview `json:",omitempty"`
 }
 
 func page(id, title, purpose, parent string, options ...Mitigation) Page {

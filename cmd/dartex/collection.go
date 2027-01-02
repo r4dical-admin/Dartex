@@ -42,6 +42,8 @@ type Analysis struct {
 	Status, LastAttempt, LastPublication, Summary, FollowUp string
 	RetryAt                                                 time.Time
 	Attempts                                                int
+	AlertingPending                                         bool
+	AlertingStatus                                          string
 }
 
 type Run struct {
@@ -180,7 +182,7 @@ func (s *Server) complete(env lab.Environment, trigger string, failures []string
 		synthetic := (id == "lab" || id == "preview") && trigger == "Manual" && len(s.state.Users) == 0 && len(s.state.Registered) == 0 && s.state.Schedules[id].Minutes == 0 &&
 			s.state.Endpoints[id].URL == "" && len(s.state.Analysis[id].Pending) == 0 && a.Summary == ""
 		if synthetic {
-			if err := s.publishAnalyzed(env, &a, "", ""); err != nil {
+			if err := s.publishAnalyzed(env, &a, "", "", nil); err != nil {
 				return err
 			}
 			run.Revision = s.state.Revisions[id]
@@ -191,8 +193,8 @@ func (s *Server) complete(env lab.Environment, trigger string, failures []string
 	return nil
 }
 
-func (s *Server) publishAnalyzed(env lab.Environment, a *Analysis, summary, follow string) error {
-	rev, err := s.publish(env, summary)
+func (s *Server) publishAnalyzed(env lab.Environment, a *Analysis, summary, follow string, alerts map[string]wiki.AlertingReview) error {
+	rev, err := s.publish(env, summary, alerts)
 	if err != nil {
 		return err
 	}
@@ -210,6 +212,8 @@ func (s *Server) publishAnalyzed(env lab.Environment, a *Analysis, summary, foll
 	a.FollowUp = follow
 	a.Attempts = 0
 	a.RetryAt = time.Time{}
+	a.AlertingPending = false
+	a.AlertingStatus = alertingStatus(alerts)
 	return nil
 }
 
@@ -383,10 +387,19 @@ func (s *Server) collectionAction(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), 400)
 			return
 		}
+		previous := s.state.Endpoints[id]
+		if s.analyzing == id && previous != in.Endpoint {
+			s.cancelReview()
+		}
 		s.state.Endpoints[id] = in.Endpoint
 		a := s.state.Analysis[id]
 		a.RetryAt = time.Time{}
 		a.Attempts = 0
+		if !in.Endpoint.Alerting {
+			a.AlertingPending, a.AlertingStatus = false, ""
+		} else if previous != in.Endpoint && (s.state.Revisions[id] != "" || len(a.Pending) > 0) {
+			a.AlertingPending, a.AlertingStatus = true, "Review queued"
+		}
 		s.state.Analysis[id] = a
 	case "disconnect":
 		if s.analyzing == id {
@@ -394,9 +407,23 @@ func (s *Server) collectionAction(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(s.state.Endpoints, id)
 		a := s.state.Analysis[id]
+		a.AlertingPending, a.AlertingStatus = false, ""
 		if len(a.Pending) > 0 {
 			a.Status = "Analysis pending"
 		}
+		s.state.Analysis[id] = a
+	case "refresh-alerting":
+		a := s.state.Analysis[id]
+		if !s.state.Endpoints[id].Alerting || (s.state.Revisions[id] == "" && len(a.Pending) == 0) {
+			http.Error(w, "Enable alerting recommendations and collect evidence first.", 409)
+			return
+		}
+		if s.analyzing == id {
+			http.Error(w, "This environment is already being reviewed.", 409)
+			return
+		}
+		a.AlertingPending, a.AlertingStatus = true, "Review queued"
+		a.RetryAt = time.Time{}
 		s.state.Analysis[id] = a
 	case "retry":
 		a := s.state.Analysis[id]

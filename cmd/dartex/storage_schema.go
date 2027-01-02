@@ -29,6 +29,7 @@ func init() {
 	core.AppMigrations.Register(addInferenceHeader, nil, "2026122803_inference_header")
 	core.AppMigrations.Register(addMCPStorage, nil, "2026123001_mcp")
 	core.AppMigrations.Register(addConsoleSSO, nil, "2026123002_console_sso")
+	core.AppMigrations.Register(addAlertingSettings, nil, "2027010201_wiki_alerting")
 }
 
 // Every collection is internal. The default nil API rules keep raw records,
@@ -158,4 +159,21 @@ func addConsoleSSO(app core.App) error {
 	)
 	users.AddIndex(accounts+"_sso_identity", true, "ssoissuer, ssosubject", "ssosubject != ''")
 	return app.Save(users)
+}
+
+func addAlertingSettings(app core.App) error {
+	endpoint, err := app.FindCollectionByNameOrId(endpoints)
+	if err != nil {
+		return err
+	}
+	endpoint.Fields.Add(&core.BoolField{Name: "alerting"})
+	if err := app.Save(endpoint); err != nil {
+		return err
+	}
+	review, err := app.FindCollectionByNameOrId(reviews)
+	if err != nil {
+		return err
+	}
+	review.Fields.Add(&core.BoolField{Name: "alertingpending"}, &core.TextField{Name: "alertingstatus"})
+	return app.Save(review)
 }

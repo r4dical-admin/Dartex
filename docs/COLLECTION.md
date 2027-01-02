@@ -22,6 +22,14 @@ For recurring delivery, expose only **POST /api/report** through a trusted HTTPS
 
 **Scope.** One interval schedule per environment, with individual server-side instance selections. PocketBase cron checks the indexed schedule due dates once per minute and again at startup. A busy console resumes due work on a later check. Host cron jobs have their own fixed cadence. Assisted remote installation, general-purpose plugin deployment, signed offline bundles, broader asset discovery and more follow-up checks remain planned. Accounts use a PocketBase auth collection with username and password sign-in. Eight-hour sessions survive console restarts. Signing out or removing an account revokes its sessions. Keep the beta console on a trusted network.
 
+### Alerting recommendations
+
+An administrator can enable **Generate wiki alerting recommendations** in **Settings → Inference** for an environment. Dartex reviews existing evidence on activation and refreshes recommendations when changed evidence is ready for publication. Use **Refresh alerting recommendations** to review current evidence again without dispatching collectors. Regular unchanged runs skip model calls.
+
+Each environment overview, host, cluster, user, datastore, service and network asset can show a signal to watch, a proposed trigger, suggested severity, a rationale and cited evidence. Asset reviews require current local facts. Relevant inherited identity and trust facts can add context. Environment reviews can cite representative facts from their child pages. A citation shows the source, scope and time observed. Entries stay with their wiki revision and appear alongside operator-edited Markdown. The published wiki also indicates telemetry gaps and incomplete reviews.
+
+When enabled, alerting uses the same configured inference endpoint and sends small batches of scoped configuration facts and processed log summaries. The review uses a subset on pages with more evidence than fits in a batch. Dartex sends typed collector facts and their provenance. Raw logs, uploaded documents, credentials, private keys and operator-edited Markdown stay outside the alerting request. Dartex checks the returned page and evidence IDs and publishes recommendations for human review. A missing or invalid alerting response leaves the ordinary wiki publication available.
+
 ## Target design
 
 ## What an operator sees

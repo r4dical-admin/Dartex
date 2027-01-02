@@ -9,6 +9,10 @@ const inheritedFields = new Set(['auth', 'users', 'accounts', 'trust'])
 function searchContext(tree, page, children) {
   const {Pages: pages, Sources: sources} = tree
   const passages = [page.Purpose]
+  if (page.Alerting) {
+    passages.push(page.Alerting.CoverageGap)
+    for (const option of page.Alerting.Recommendations || []) passages.push(option.Title, option.Signal, option.Condition, option.Rationale)
+  }
   function addFact(fact) {
     const source = sources[fact.Source]
     passages.push(fact.Text, pages[fact.Link]?.Title, source?.Plugin, source?.Status, source?.Observed)
@@ -105,7 +109,7 @@ async function openWiki() {
       wikiReader.root(Environments, 'Read-only examples from the synthetic Dartex lab.')
     wikiReader.bindSearch(content)
     document.title = (tree?.Pages[route.page]?.Title || 'Environment wiki') + ' · Dartex'
-    if (route.section === 'mitigations') wikiReader.focusSection(route)
+    if (route.section === 'mitigations' || route.section === 'alerting') wikiReader.focusSection(route)
     else window.scrollTo(0, 0)
   } catch (error) {
     if (request === generation) content.textContent = error.message

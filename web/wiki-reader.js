@@ -158,16 +158,37 @@ const wikiReader = (() => {
         Object.values(sources).map(s => '<li><b>' + quote(s.Plugin + ' · ' + s.Target) + '</b><small>' +
           quote(s.Status) + '</small><p>' + quote(s.Summary) + '</p></li>').join('') + '</ul></details>'
     }
+    function alerting(p) {
+      const review = p.Alerting
+      if (options.demo && !review) return ''
+      const optionsList = review?.Recommendations || []
+      let status = 'This revision has no alerting review.'
+      if (review?.Status === 'Insufficient evidence') status = 'Current local evidence is insufficient to recommend an alert for this page.'
+      if (review?.Status === 'Review unavailable') status = optionsList.length ? 'Some recommendations could not be verified.' : 'The model did not return a valid review for this page.'
+      if (review?.Status === 'Reviewed') status = optionsList.length ? 'AI-generated suggestions for review before enabling alerts.' :
+        'The model recommended no alerts from the evidence reviewed.'
+      return '<section class="dw-block" id="wiki-alerting"><h2>Alerting recommendations</h2><p>' + status + '</p>' +
+        (review?.Sampled ? '<p>The review used a subset of available evidence.</p>' : '') +
+        (review?.CoverageGap ? '<p><b>Telemetry gap</b> · ' + quote(review.CoverageGap) + '</p>' : '') +
+        optionsList.map(option => '<section class="dw-option"><h3>' + quote(option.Title) + '</h3><dl><dt>Suggested severity</dt><dd>' +
+          quote(option.Severity) + '</dd><dt>Signal</dt><dd>' + quote(option.Signal) + '</dd><dt>Condition</dt><dd>' +
+          quote(option.Condition) + '</dd><dt>Rationale</dt><dd>' + quote(option.Rationale) +
+          '</dd></dl><details><summary>Supporting evidence</summary><ul class="dw-facts">' +
+          option.Evidence.map(fact => '<li>' + quote(fact.Text) + '<small>' +
+            (fact.Page === p.ID ? quote(p.Title) : assetLink(fact.Page)) + ' · ' + quote(fact.Plugin) + ' · ' +
+            quote(fact.Observed) + '</small></li>').join('') + '</ul></details></section>').join('') + '</section>'
+    }
     function pageContent(p) {
       const overview = p.ID === 'overview'
       const categories = overview ? '<div class="dw-categories">' + sections.map(s => '<section><h2>' + assetLink(s.ID, s.Title) + '</h2>' +
         (byCategory(s.ID).length ? byCategory(s.ID).slice(0, 4).map(item => assetLink(item.ID)).join('') : '<p>No assets registered.</p>') + '</section>').join('') + '</div>' : ''
-      const options = '<section class="dw-block" id="wiki-mitigations"><h2>Mitigation options</h2><p>Confirm current evidence and the scope of any change before applying an option.</p>' +
+      const mitigations = '<section class="dw-block" id="wiki-mitigations"><h2>Mitigation options</h2><p>Confirm current evidence and the scope of any change before applying an option.</p>' +
         p.Mitigations.map(m => '<section class="dw-option"><h3>' + quote(m.Action) + '</h3><dl><dt>Impact</dt><dd>' + quote(m.Impact) +
           '</dd><dt>Verification</dt><dd>' + quote(m.Verify) + '</dd></dl></section>').join('') + '</section>'
       return '<h1>' + quote(p.Title) + '</h1><p class="dw-purpose">' + quote(p.Purpose) + '</p><p class="dw-meta">' +
-        quote(optionsLabel()) + ' · ' + '<a href="' + quote(path(env.ID, p.ID, revision, 'mitigations')) + '">Mitigation options</a></p>' +
-        categories + localContent(p) + inheritance(p) + related(p) + options + (overview ? coverage() : '')
+        quote(optionsLabel()) + ' · ' + '<a href="' + quote(path(env.ID, p.ID, revision, 'mitigations')) + '">Mitigation options</a>' +
+        (!options.demo || p.Alerting ? ' · <a href="' + quote(path(env.ID, p.ID, revision, 'alerting')) + '">Alerting recommendations</a>' : '') + '</p>' +
+        categories + localContent(p) + inheritance(p) + related(p) + alerting(p) + mitigations + (overview ? coverage() : '')
     }
     function optionsLabel() {
       if (options.demo) return 'Synthetic lab · Read-only example'
@@ -176,8 +197,8 @@ const wikiReader = (() => {
     }
   }
   function focusSection(route) {
-    if (route.section !== 'mitigations') return
-    const target = document.getElementById('wiki-mitigations')
+    if (!['mitigations', 'alerting'].includes(route.section)) return
+    const target = document.querySelector('.dw-page > #wiki-' + route.section) || document.getElementById('wiki-' + route.section)
     if (!target) return
     target.tabIndex = -1
     target.focus({preventScroll: true})

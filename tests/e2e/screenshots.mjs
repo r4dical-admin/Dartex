@@ -139,7 +139,7 @@ try {
   await nav.getByRole('link',{name:'Clusters',exact:true}).click()
   await article.getByRole('link',{name:'Reporting Kubernetes',exact:true}).click()
   await heading('Reporting Kubernetes')
-  await article.getByText(/reports-refresh.*runs as reports/).waitFor()
+  await article.locator('.dw-fields').getByText(/reports-refresh.*runs as reports/).waitFor()
   await article.getByRole('link',{name:'kube-01',exact:true}).click()
   await heading('kube-01')
   await article.getByRole('heading',{name:'Inherited context'}).waitFor()

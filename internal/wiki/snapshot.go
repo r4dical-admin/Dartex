@@ -176,6 +176,7 @@ func (s Snapshot) Markdown(id string) string {
 			}
 		}
 	}
+	s.writeAlerting(&out, p)
 	out.WriteString("\n## Mitigation options\n\n")
 	for _, m := range p.Mitigations {
 		fmt.Fprintf(&out, "### %s\n\nImpact: %s\n\nVerification: %s\n\n", m.Action, m.Impact, m.Verify)
